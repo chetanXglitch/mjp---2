@@ -1,0 +1,434 @@
+{% extends 'scanner/base.html' %}
+
+{% block title %}Software Vulnerability Scanner{% endblock %}
+
+{% block page_title %}Software Vulnerability Scanner{% endblock %}
+
+{% block extra_css %}
+<style>
+    .target-card {
+        transition: all 0.3s ease;
+    }
+
+    .target-card:hover {
+        transform: translateY(-5px);
+        box-shadow: 0 8px 15px rgba(0, 0, 0, 0.2);
+    }
+
+    .scan-options {
+        display: none;
+    }
+
+    .progress {
+        height: 10px;
+        border-radius: 5px;
+    }
+
+    .status-badge {
+        font-size: 0.8rem;
+        padding: 0.25rem 0.5rem;
+    }
+
+    .vuln-count {
+        font-size: 2.5rem;
+        font-weight: 700;
+    }
+
+    .vuln-label {
+        font-size: 0.9rem;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+        opacity: 0.8;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="row mb-4">
+    <div class="col-md-3">
+        <div class="card h-100">
+            <div class="card-body text-center">
+                <div class="vuln-count text-danger">{{ high_vulnerabilities }}</div>
+                <div class="vuln-label">High Risk</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card h-100">
+            <div class="card-body text-center">
+                <div class="vuln-count text-warning">{{ medium_vulnerabilities }}</div>
+                <div class="vuln-label">Medium Risk</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card h-100">
+            <div class="card-body text-center">
+                <div class="vuln-count text-info">{{ low_vulnerabilities }}</div>
+                <div class="vuln-label">Low Risk</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card h-100">
+            <div class="card-body text-center">
+                <div class="vuln-count text-primary">{{ total_vulnerabilities }}</div>
+                <div class="vuln-label">Total Vulnerabilities</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-md-6">
+        <div class="card mb-4">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="mb-0">Available Targets</h5>
+            </div>
+            <div class="card-body">
+                {% if targets %}
+                <div class="row">
+                    {% for target in targets %}
+                    <div class="col-md-6 mb-3">
+                        <div class="card target-card h-100">
+                            <div class="card-body">
+                                <h6 class="card-title">{{ target.ip_address }}</h6>
+                                <p class="card-text small text-muted mb-2">{{ target.hostname|default:"Unknown hostname" }}</p>
+                                <div class="d-grid gap-2">
+                                    <button class="btn btn-sm btn-primary scan-target-btn" data-target-id="{{ target.id }}">
+                                        <i class="fas fa-shield-alt me-1"></i> Scan for Vulnerabilities
+                                    </button>
+                                    <a href="{% url 'scanner:installed_software_list' target.id %}" class="btn btn-sm btn-outline-secondary">
+                                        <i class="fas fa-list me-1"></i> View Installed Software
+                                    </a>
+                                </div>
+                                <div class="mt-2 small text-muted">
+                                    <i class="fas fa-info-circle me-1"></i> View installed software first to see what's installed on this target
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <div class="alert alert-info">
+                    No targets available. Please add a target first.
+                </div>
+                <a href="{% url 'scanner:add_target' %}" class="btn btn-primary">
+                    <i class="fas fa-plus me-1"></i> Add Target
+                </a>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-6">
+        <div class="card mb-4">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="mb-0">Recent Scans</h5>
+                <div>
+                    <form method="post" action="{% url 'scanner:vanish_software_vuln_data' %}" class="d-inline" onsubmit="return confirm('Are you sure you want to clear all software vulnerability data? This action cannot be undone.')">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-sm btn-outline-danger">
+                            <i class="fas fa-trash-alt me-1"></i> Vanish Data
+                        </button>
+                    </form>
+                </div>
+            </div>
+            <div class="card-body">
+                {% if recent_scans %}
+                <div class="table-responsive">
+                    <table class="table table-hover">
+                        <thead>
+                            <tr>
+                                <th>Target</th>
+                                <th>Date</th>
+                                <th>Status</th>
+                                <th>Vulnerabilities</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for scan in recent_scans %}
+                            <tr>
+                                <td>{{ scan.target.ip_address }}</td>
+                                <td>{{ scan.start_time|date:"M d, Y H:i" }}</td>
+                                <td>
+                                    {% if scan.status == 'pending' %}
+                                    <span class="badge bg-secondary status-badge">Pending</span>
+                                    {% elif scan.status == 'in_progress' %}
+                                    <span class="badge bg-info status-badge">In Progress</span>
+                                    {% elif scan.status == 'completed' %}
+                                    <span class="badge bg-success status-badge">Completed</span>
+                                    {% elif scan.status == 'failed' %}
+                                    <span class="badge bg-danger status-badge">Failed</span>
+                                    {% else %}
+                                    <span class="badge bg-secondary status-badge">{{ scan.status|title }}</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    {% if scan.total_vulnerabilities > 0 %}
+                                    <span class="badge bg-danger">{{ scan.high_vulnerabilities }}</span>
+                                    <span class="badge bg-warning text-dark">{{ scan.medium_vulnerabilities }}</span>
+                                    <span class="badge bg-info text-dark">{{ scan.low_vulnerabilities }}</span>
+                                    {% else %}
+                                    <span class="badge bg-secondary">0</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    {% if scan.status == 'completed' %}
+                                    <a href="{% url 'scanner:software_vuln_scan_results' scan.id %}" class="btn btn-sm btn-primary">
+                                        <i class="fas fa-eye me-1"></i> View
+                                    </a>
+                                    {% elif scan.status == 'in_progress' %}
+                                    <button class="btn btn-sm btn-danger stop-scan-btn" data-scan-id="{{ scan.id }}">
+                                        <i class="fas fa-stop me-1"></i> Stop
+                                    </button>
+                                    {% else %}
+                                    <a href="{% url 'scanner:software_vuln_scan_results' scan.id %}" class="btn btn-sm btn-outline-secondary">
+                                        <i class="fas fa-eye me-1"></i> View
+                                    </a>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <div class="alert alert-info">
+                    No recent scans. Start a scan by selecting a target.
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Scan Modal -->
+<div class="modal fade" id="scanModal" tabindex="-1" aria-labelledby="scanModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="scanModalLabel">Software Vulnerability Scan</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div id="scanStatus" class="mb-3">
+                    <div class="alert alert-info">
+                        <i class="fas fa-info-circle me-2"></i> Preparing to scan for software vulnerabilities...
+                    </div>
+                </div>
+                <div class="progress mb-3">
+                    <div id="scanProgress" class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" style="width: 0%"></div>
+                </div>
+                <div id="scanMessage" class="small text-muted">Initializing scan...</div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    $(document).ready(function() {
+        // Handle scan button click
+        $('.scan-target-btn').click(function() {
+            const targetId = $(this).data('target-id');
+            startScan(targetId);
+        });
+
+        // Handle stop scan button click
+        $('.stop-scan-btn').click(function() {
+            const scanId = $(this).data('scan-id');
+            stopScan(scanId);
+        });
+    });
+
+    // Function to start a scan
+    function startScan(targetId) {
+        // Show the scan modal
+        const scanModal = new bootstrap.Modal(document.getElementById('scanModal'));
+        scanModal.show();
+
+        // Reset the progress bar and message
+        $('#scanProgress').css('width', '0%');
+        $('#scanMessage').text('Initializing scan...');
+
+        // Start the scan
+        $.ajax({
+            url: `/scanner/software-vulnerabilities/start/${targetId}/`,
+            type: 'POST',
+            headers: {
+                'X-CSRFToken': getCookie('csrftoken')
+            },
+            success: function(data) {
+                if (data.status === 'success') {
+                    // Update the modal
+                    $('#scanStatus').html(`
+                        <div class="alert alert-success">
+                            <i class="fas fa-check-circle me-2"></i> Scan started successfully!
+                        </div>
+                    `);
+
+                    // Start polling for status
+                    pollScanStatus(data.process_id);
+                } else {
+                    // Show error
+                    $('#scanStatus').html(`
+                        <div class="alert alert-danger">
+                            <i class="fas fa-exclamation-circle me-2"></i> ${data.message}
+                        </div>
+                    `);
+                }
+            },
+            error: function() {
+                // Show error
+                $('#scanStatus').html(`
+                    <div class="alert alert-danger">
+                        <i class="fas fa-exclamation-circle me-2"></i> Failed to start scan. Please try again.
+                    </div>
+                `);
+            }
+        });
+    }
+
+    // Function to stop a scan
+    function stopScan(scanId) {
+        if (!confirm('Are you sure you want to stop this scan?')) {
+            return;
+        }
+
+        $.ajax({
+            url: `/scanner/software-vulnerabilities/stop/${scanId}/`,
+            type: 'POST',
+            headers: {
+                'X-CSRFToken': getCookie('csrftoken')
+            },
+            success: function(data) {
+                if (data.status === 'success') {
+                    // Reload the page
+                    location.reload();
+                } else {
+                    alert('Failed to stop scan: ' + data.message);
+                }
+            },
+            error: function() {
+                alert('Failed to stop scan. Please try again.');
+            }
+        });
+    }
+
+    // Function to poll scan status
+    let pollCount = 0;
+    let lastProgress = 0;
+
+    function pollScanStatus(processId) {
+        // Increment poll count
+        pollCount++;
+
+        // Determine polling interval based on poll count
+        let pollInterval = 2000; // Default 2 seconds
+        if (pollCount > 10) {
+            pollInterval = 5000; // After 10 polls, check every 5 seconds
+        }
+
+        $.ajax({
+            url: '{% url "scanner:software_vuln_scan_status" %}',
+            type: 'GET',
+            data: {
+                'process_id': processId,
+                'minimal': pollCount > 5 && pollCount % 5 !== 0 ? 'true' : 'false'
+            },
+            success: function(data) {
+                // Only update UI if progress has changed significantly (at least 5%)
+                // or if this is the first few polls, or if scan is complete
+                const progressChanged = Math.abs(data.progress - lastProgress) >= 5;
+                const isEarlyPoll = pollCount <= 5;
+                const isComplete = data.completed || data.failed;
+
+                if (progressChanged || isEarlyPoll || isComplete) {
+                    // Update progress bar
+                    $('#scanProgress').css('width', data.progress + '%');
+
+                    // Update last progress
+                    lastProgress = data.progress;
+
+                    // Update message if available
+                    if (data.status_message) {
+                        $('#scanMessage').text(data.status_message);
+                    }
+                }
+
+                // If scan is complete or failed
+                if (data.completed || data.failed) {
+                    if (data.completed) {
+                        // Show success message
+                        $('#scanStatus').html(`
+                            <div class="alert alert-success">
+                                <i class="fas fa-check-circle me-2"></i> Scan completed successfully!
+                            </div>
+                        `);
+
+                        // Add view results button
+                        $('.modal-footer').prepend(`
+                            <a href="/scanner/software-vulnerabilities/results/${data.scan_id}/" class="btn btn-primary">
+                                <i class="fas fa-eye me-1"></i> View Results
+                            </a>
+                        `);
+
+                        // Add reload button
+                        $('.modal-footer').prepend(`
+                            <button type="button" class="btn btn-info" onclick="location.reload()">
+                                <i class="fas fa-sync me-1"></i> Reload Page
+                            </button>
+                        `);
+                    } else {
+                        // Show error message
+                        $('#scanStatus').html(`
+                            <div class="alert alert-danger">
+                                <i class="fas fa-exclamation-circle me-2"></i> Scan failed: ${data.error || 'Unknown error'}
+                            </div>
+                        `);
+                    }
+
+                    // Stop the progress bar animation
+                    $('#scanProgress').removeClass('progress-bar-animated');
+                } else {
+                    // Continue polling
+                    setTimeout(function() {
+                        pollScanStatus(processId);
+                    }, pollInterval);
+                }
+            },
+            error: function() {
+                // Show error
+                $('#scanStatus').html(`
+                    <div class="alert alert-danger">
+                        <i class="fas fa-exclamation-circle me-2"></i> Failed to get scan status. Please try again.
+                    </div>
+                `);
+            }
+        });
+    }
+
+    // Function to get CSRF token
+    function getCookie(name) {
+        let cookieValue = null;
+        if (document.cookie && document.cookie !== '') {
+            const cookies = document.cookie.split(';');
+            for (let i = 0; i < cookies.length; i++) {
+                const cookie = cookies[i].trim();
+                if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                    cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                    break;
+                }
+            }
+        }
+        return cookieValue;
+    }
+</script>
+{% endblock %}

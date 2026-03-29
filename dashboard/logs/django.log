@@ -1,0 +1,124 @@
+INFO 2026-03-16 20:24:34,048 autoreload Watching for file changes with StatReloader
+INFO 2026-03-16 20:25:16,115 autoreload Watching for file changes with StatReloader
+INFO 2026-03-16 20:25:54,636 autoreload Watching for file changes with StatReloader
+WARNING 2026-03-16 20:25:55,412 port_scanner nmap binary not found, will attempt to use python-nmap or fall back to custom implementation
+INFO 2026-03-16 20:26:25,404 basehttp "GET / HTTP/1.1" 302 0
+INFO 2026-03-16 20:26:25,426 basehttp "GET /scanner/ HTTP/1.1" 302 0
+INFO 2026-03-16 20:26:25,491 basehttp "GET /login/?next=/scanner/ HTTP/1.1" 200 9929
+INFO 2026-03-16 20:26:25,586 basehttp "GET /static/scanner/images/rex-logo.svg HTTP/1.1" 200 1511
+WARNING 2026-03-16 20:26:25,878 log Not Found: /favicon.ico
+WARNING 2026-03-16 20:26:25,878 basehttp "GET /favicon.ico HTTP/1.1" 404 3232
+INFO 2026-03-16 20:26:45,191 basehttp "POST /login/ HTTP/1.1" 200 10073
+INFO 2026-03-16 20:27:03,295 basehttp "GET /register/ HTTP/1.1" 200 12295
+INFO 2026-03-16 20:28:18,697 basehttp "POST /register/ HTTP/1.1" 302 0
+INFO 2026-03-16 20:28:18,910 basehttp "GET /scanner/ HTTP/1.1" 200 97716
+INFO 2026-03-16 20:28:18,976 basehttp "GET /static/scanner/images/rex-logo.svg HTTP/1.1" 200 1511
+WARNING 2026-03-16 20:28:18,979 basehttp "GET /static/js/data-persistence.js HTTP/1.1" 404 1926
+WARNING 2026-03-16 20:28:19,074 basehttp "GET /static/js/data-persistence.js HTTP/1.1" 404 1926
+WARNING 2026-03-16 20:28:19,201 log Not Found: /favicon.ico
+WARNING 2026-03-16 20:28:19,202 basehttp "GET /favicon.ico HTTP/1.1" 404 3232
+INFO 2026-03-16 20:28:23,016 basehttp "GET /scanner/network-info/ HTTP/1.1" 200 80073
+WARNING 2026-03-16 20:28:23,060 basehttp "GET /static/js/data-persistence.js HTTP/1.1" 404 1926
+WARNING 2026-03-16 20:28:23,100 basehttp "GET /static/js/data-persistence.js HTTP/1.1" 404 1926
+INFO 2026-03-16 20:28:32,840 basehttp "GET /scanner/ HTTP/1.1" 200 96824
+WARNING 2026-03-16 20:28:32,897 basehttp "GET /static/js/data-persistence.js HTTP/1.1" 404 1926
+WARNING 2026-03-16 20:28:32,929 basehttp "GET /static/js/data-persistence.js HTTP/1.1" 404 1926
+INFO 2026-03-16 20:28:40,356 basehttp "GET /scanner/os-info/ HTTP/1.1" 200 132812
+WARNING 2026-03-16 20:28:40,411 basehttp "GET /static/js/data-persistence.js HTTP/1.1" 404 1926
+WARNING 2026-03-16 20:28:40,448 basehttp "GET /static/js/data-persistence.js HTTP/1.1" 404 1926
+INFO 2026-03-16 20:28:55,224 basehttp "GET /scanner/ HTTP/1.1" 200 96824
+WARNING 2026-03-16 20:28:55,279 basehttp "GET /static/js/data-persistence.js HTTP/1.1" 404 1926
+WARNING 2026-03-16 20:28:55,307 basehttp "GET /static/js/data-persistence.js HTTP/1.1" 404 1926
+INFO 2026-03-16 20:29:15,196 basehttp "GET /scanner/ HTTP/1.1" 302 0
+ERROR 2026-03-16 20:29:29,523 log Internal Server Error: /scanner/target/13/section/system_overview/
+ERROR 2026-03-16 20:29:29,523 log Internal Server Error: /scanner/target/13/section/os_details/
+INFO 2026-03-16 20:29:29,525 basehttp - Broken pipe from ('127.0.0.1', 49747)
+INFO 2026-03-16 20:29:29,525 basehttp - Broken pipe from ('127.0.0.1', 49748)
+INFO 2026-03-16 20:31:03,864 basehttp "POST /scanner/scan-network/ HTTP/1.1" 302 0
+INFO 2026-03-16 20:31:03,890 basehttp "GET /scanner/network-info/ HTTP/1.1" 200 80650
+WARNING 2026-03-16 20:31:03,950 basehttp "GET /static/js/data-persistence.js HTTP/1.1" 404 1926
+INFO 2026-03-16 20:31:03,969 basehttp "GET /static/scanner/images/rex-logo.svg HTTP/1.1" 304 0
+WARNING 2026-03-16 20:31:03,979 basehttp "GET /static/js/data-persistence.js HTTP/1.1" 404 1926
+INFO 2026-03-16 20:31:09,435 basehttp "POST /scanner/clear-network-devices/ HTTP/1.1" 302 0
+INFO 2026-03-16 20:31:09,457 basehttp "GET /scanner/network-info/ HTTP/1.1" 200 74865
+WARNING 2026-03-16 20:31:09,500 basehttp "GET /static/js/data-persistence.js HTTP/1.1" 404 1926
+WARNING 2026-03-16 20:31:09,532 basehttp "GET /static/js/data-persistence.js HTTP/1.1" 404 1926
+INFO 2026-03-16 20:31:30,534 basehttp "GET /scanner/network-monitor/ HTTP/1.1" 200 75128
+WARNING 2026-03-16 20:31:30,588 basehttp "GET /static/js/data-persistence.js HTTP/1.1" 404 1926
+WARNING 2026-03-16 20:31:30,614 basehttp "GET /static/js/data-persistence.js HTTP/1.1" 404 1926
+INFO 2026-03-16 20:31:41,274 state_manager Registered process network_monitor_2026-03-16T15:01:41.274796+00:00 of type network_monitor
+ERROR 2026-03-16 20:31:41,275 network_monitor Error in packet capture: Sniffing and sending packets is not available at layer 2: winpcap is not installed. You may use conf.L3socket orconf.L3socket6 to access layer 3
+INFO 2026-03-16 20:31:41,276 state_manager Registered thread for process network_monitor_2026-03-16T15:01:41.274796+00:00
+INFO 2026-03-16 20:31:41,306 basehttp "POST /scanner/network-monitor/start/ HTTP/1.1" 302 0
+INFO 2026-03-16 20:31:41,336 basehttp "GET /scanner/network-monitor/ HTTP/1.1" 200 75667
+WARNING 2026-03-16 20:31:41,371 basehttp "GET /static/js/data-persistence.js HTTP/1.1" 404 1926
+WARNING 2026-03-16 20:31:41,401 basehttp "GET /static/js/data-persistence.js HTTP/1.1" 404 1926
+INFO 2026-03-16 20:31:41,486 basehttp "GET /scanner/network-monitor/stats/ HTTP/1.1" 200 292
+INFO 2026-03-16 20:31:46,628 basehttp "GET /scanner/network-monitor/stats/ HTTP/1.1" 200 292
+INFO 2026-03-16 20:31:51,782 basehttp "GET /scanner/network-monitor/stats/ HTTP/1.1" 200 293
+INFO 2026-03-16 20:31:56,740 basehttp "GET /scanner/network-monitor/stats/ HTTP/1.1" 200 293
+INFO 2026-03-16 20:32:01,740 basehttp "GET /scanner/network-monitor/stats/ HTTP/1.1" 200 293
+INFO 2026-03-16 20:32:06,749 basehttp "GET /scanner/network-monitor/stats/ HTTP/1.1" 200 293
+INFO 2026-03-16 20:32:11,785 basehttp "GET /scanner/network-monitor/stats/ HTTP/1.1" 200 293
+INFO 2026-03-16 20:32:16,769 basehttp "GET /scanner/network-monitor/stats/ HTTP/1.1" 200 293
+INFO 2026-03-16 20:32:21,772 basehttp "GET /scanner/network-monitor/stats/ HTTP/1.1" 200 293
+INFO 2026-03-16 20:32:26,775 basehttp "GET /scanner/network-monitor/stats/ HTTP/1.1" 200 293
+INFO 2026-03-16 20:32:31,329 state_manager Unregistered process network_monitor_2026-03-16T15:01:41.274796+00:00
+INFO 2026-03-16 20:32:31,339 basehttp "POST /scanner/network-monitor/stop/ HTTP/1.1" 302 0
+INFO 2026-03-16 20:32:31,371 basehttp "GET /scanner/network-monitor/ HTTP/1.1" 200 75579
+WARNING 2026-03-16 20:32:31,431 basehttp "GET /static/js/data-persistence.js HTTP/1.1" 404 1926
+INFO 2026-03-16 20:32:31,441 basehttp "GET /static/scanner/images/rex-logo.svg HTTP/1.1" 304 0
+WARNING 2026-03-16 20:32:31,456 basehttp "GET /static/js/data-persistence.js HTTP/1.1" 404 1926
+INFO 2026-03-16 20:32:51,570 basehttp "GET /scanner/os-info/ HTTP/1.1" 200 132812
+WARNING 2026-03-16 20:32:51,624 basehttp "GET /static/js/data-persistence.js HTTP/1.1" 404 1926
+WARNING 2026-03-16 20:32:51,645 basehttp "GET /static/js/data-persistence.js HTTP/1.1" 404 1926
+ERROR 2026-03-16 20:33:40,731 log Internal Server Error: /scanner/target/13/section/os_details/
+ERROR 2026-03-16 20:33:40,732 log Internal Server Error: /scanner/target/13/section/system_overview/
+ERROR 2026-03-16 20:33:40,732 basehttp "GET /scanner/target/13/section/os_details/ HTTP/1.1" 500 72
+ERROR 2026-03-16 20:33:40,732 basehttp "GET /scanner/target/13/section/system_overview/ HTTP/1.1" 500 72
+INFO 2026-03-16 20:33:49,676 basehttp "GET /scanner/vulnerabilities/ HTTP/1.1" 200 81270
+WARNING 2026-03-16 20:33:49,739 basehttp "GET /static/js/data-persistence.js HTTP/1.1" 404 1926
+INFO 2026-03-16 20:33:49,752 basehttp "GET /static/scanner/images/rex-logo.svg HTTP/1.1" 304 0
+WARNING 2026-03-16 20:33:49,766 basehttp "GET /static/js/data-persistence.js HTTP/1.1" 404 1926
+INFO 2026-03-16 20:33:49,883 basehttp "GET /scanner/vulnerabilities/scan-status/11/ HTTP/1.1" 200 69
+INFO 2026-03-16 20:33:49,900 basehttp "GET /scanner/vulnerabilities/scan-status/15/ HTTP/1.1" 200 69
+INFO 2026-03-16 20:33:49,916 basehttp "GET /scanner/vulnerabilities/scan-status/16/ HTTP/1.1" 200 69
+INFO 2026-03-16 20:33:49,933 basehttp "GET /scanner/vulnerabilities/scan-status/14/ HTTP/1.1" 200 69
+INFO 2026-03-16 20:33:49,948 basehttp "GET /scanner/vulnerabilities/scan-status/13/ HTTP/1.1" 200 69
+INFO 2026-03-16 20:33:49,963 basehttp "GET /scanner/vulnerabilities/scan-status/12/ HTTP/1.1" 200 69
+ERROR 2026-03-16 20:33:52,484 log Internal Server Error: /scanner/target/13/section/certificates/
+INFO 2026-03-16 20:33:52,485 basehttp - Broken pipe from ('127.0.0.1', 54627)
+ERROR 2026-03-16 20:33:54,639 log Internal Server Error: /scanner/target/13/section/auto_run_executables/
+INFO 2026-03-16 20:33:54,639 basehttp - Broken pipe from ('127.0.0.1', 54628)
+ERROR 2026-03-16 20:33:55,506 log Internal Server Error: /scanner/target/13/section/defender_settings/
+INFO 2026-03-16 20:33:55,507 basehttp - Broken pipe from ('127.0.0.1', 54631)
+ERROR 2026-03-16 20:33:56,031 log Internal Server Error: /scanner/target/13/section/antivirus_info/
+INFO 2026-03-16 20:33:56,032 basehttp - Broken pipe from ('127.0.0.1', 54633)
+ERROR 2026-03-16 20:33:57,296 log Internal Server Error: /scanner/target/13/section/amsi_providers/
+INFO 2026-03-16 20:33:57,297 basehttp - Broken pipe from ('127.0.0.1', 54635)
+ERROR 2026-03-16 20:33:58,152 log Internal Server Error: /scanner/target/13/section/ntlm_settings/
+INFO 2026-03-16 20:33:58,153 basehttp - Broken pipe from ('127.0.0.1', 54639)
+ERROR 2026-03-16 20:33:58,931 log Internal Server Error: /scanner/target/13/section/secure_boot_info/
+INFO 2026-03-16 20:33:58,931 basehttp - Broken pipe from ('127.0.0.1', 54641)
+INFO 2026-03-16 20:34:06,089 basehttp "GET /logout/ HTTP/1.1" 302 0
+INFO 2026-03-16 20:34:06,108 basehttp "GET /login/ HTTP/1.1" 200 9797
+INFO 2026-03-16 20:34:06,164 basehttp "GET /static/scanner/images/rex-logo.svg HTTP/1.1" 200 1511
+WARNING 2026-03-16 20:34:06,190 log Not Found: /favicon.ico
+WARNING 2026-03-16 20:34:06,191 basehttp "GET /favicon.ico HTTP/1.1" 404 3232
+ERROR 2026-03-16 20:34:29,782 log Internal Server Error: /scanner/target/13/section/system_overview/
+ERROR 2026-03-16 20:34:29,782 log Internal Server Error: /scanner/target/13/section/rdp_connections/
+INFO 2026-03-16 20:34:29,783 basehttp - Broken pipe from ('127.0.0.1', 54622)
+INFO 2026-03-16 20:34:29,784 basehttp - Broken pipe from ('127.0.0.1', 54623)
+WARNING 2026-03-30 00:05:09,505 port_scanner nmap binary not found, will attempt to use python-nmap or fall back to custom implementation
+WARNING 2026-03-30 00:05:33,897 port_scanner nmap binary not found, will attempt to use python-nmap or fall back to custom implementation
+INFO 2026-03-30 00:06:29,404 autoreload Watching for file changes with StatReloader
+WARNING 2026-03-30 00:06:30,308 port_scanner nmap binary not found, will attempt to use python-nmap or fall back to custom implementation
+INFO 2026-03-30 00:06:42,607 basehttp "GET / HTTP/1.1" 302 0
+INFO 2026-03-30 00:06:42,644 basehttp "GET /scanner/ HTTP/1.1" 302 0
+INFO 2026-03-30 00:06:42,722 basehttp "GET /login/?next=/scanner/ HTTP/1.1" 200 9929
+INFO 2026-03-30 00:06:42,877 basehttp "GET /static/scanner/images/rex-logo.svg HTTP/1.1" 200 1511
+WARNING 2026-03-30 00:06:43,111 log Not Found: /favicon.ico
+WARNING 2026-03-30 00:06:43,112 basehttp "GET /favicon.ico HTTP/1.1" 404 3232
+INFO 2026-03-30 00:07:24,353 basehttp "POST /login/ HTTP/1.1" 200 10073
+INFO 2026-03-30 00:07:34,934 basehttp "GET /register/ HTTP/1.1" 200 12295
+INFO 2026-03-30 00:08:33,368 basehttp "POST /register/ HTTP/1.1" 200 12589

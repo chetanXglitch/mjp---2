@@ -1,0 +1,435 @@
+{% extends 'scanner/base.html' %}
+
+{% block extra_css %}
+<style>
+    .list-group-item-info {
+        background-color: var(--secondary-color);
+        color: white;
+        font-weight: bold;
+    }
+
+    .command-item:hover {
+        background-color: var(--secondary-bg-color);
+        color: var(--text-color);
+    }
+
+    .command-item.active {
+        background-color: var(--accent-color);
+        border-color: var(--accent-color);
+        color: white;
+    }
+
+    /* Fix for list-group-item hover */
+    .list-group-item-action:hover {
+        background-color: var(--secondary-bg-color);
+        color: var(--text-color);
+    }
+
+    .list-group-item-action.active {
+        background-color: var(--accent-color);
+        border-color: var(--accent-color);
+        color: white;
+    }
+
+    /* Apply text color to all command items */
+    .command-item {
+        color: var(--text-color);
+    }
+
+    /* Fix list-group-item background color */
+    .list-group-item {
+        background-color: var(--card-bg);
+        color: var(--text-color);
+        border-color: var(--border-color);
+    }
+
+    pre {
+        background-color: var(--secondary-bg-color);
+        border: 1px solid var(--border-color);
+        border-radius: 4px;
+        padding: 10px;
+        white-space: pre-wrap;
+        word-wrap: break-word;
+        color: var(--text-color);
+    }
+
+    .result-content {
+        background-color: var(--secondary-bg-color);
+        padding: 1rem;
+        border-radius: 0.25rem;
+        color: var(--text-color);
+    }
+
+    .table {
+        color: var(--text-color);
+    }
+
+    /* Fix table styles for dark mode */
+    .table-hover tbody tr {
+        color: #ffffff !important;
+        background-color: #1a1d29 !important;
+    }
+
+    .table-hover tbody tr:nth-child(odd) {
+        background-color: #1e2130 !important;
+    }
+
+    .table-hover tbody tr:hover {
+        color: #ffffff !important;
+        background-color: #2a2e40 !important;
+    }
+
+    /* Ensure text stays white on hover */
+    .table-hover tbody tr:hover td {
+        color: #ffffff !important;
+    }
+
+    /* Force all table text to be white */
+    .table td, .table th, .table tr {
+        color: #ffffff !important;
+    }
+
+    .table thead th {
+        background-color: #242736 !important;
+        color: #ffffff !important;
+        border-bottom: 2px solid var(--border-color) !important;
+        padding: 12px 15px !important;
+        font-weight: 600 !important;
+    }
+
+    .table tbody td {
+        border-color: var(--border-color) !important;
+        padding: 12px 15px !important;
+        border-top: none !important;
+    }
+
+    /* Custom table styles for network info page */
+    .table {
+        border-collapse: separate !important;
+        border-spacing: 0 !important;
+        border: 1px solid var(--border-color) !important;
+        border-radius: 4px !important;
+        overflow: hidden !important;
+        margin-bottom: 1rem !important;
+        width: 100% !important;
+        color: #ffffff !important;
+    }
+
+    /* Fix button styles in tables */
+    .table .btn-outline-primary {
+        color: var(--accent-color) !important;
+        border-color: var(--accent-color) !important;
+        background-color: transparent !important;
+    }
+
+    .table .btn-outline-primary:hover {
+        color: #ffffff !important;
+        background-color: var(--accent-color) !important;
+    }
+
+    /* Fix badge styles in tables */
+    .table .badge {
+        font-size: 0.8rem !important;
+        padding: 0.35em 0.65em !important;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="row mb-4">
+    <div class="col-md-12">
+        <div class="card">
+            <div class="card-header text-white" style="background-color: var(--success-color);">
+                <h5 class="mb-0"><i class="fas fa-network-wired me-2"></i>Network Information</h5>
+            </div>
+            <div class="card-body" style="background-color: var(--card-bg); color: var(--text-color);">
+                <div class="row mb-4">
+                    <div class="col-md-12">
+                        <div class="card">
+                            <div class="card-header text-white" style="background-color: var(--accent-color);">
+                                <h5 class="mb-0">Network Devices</h5>
+                            </div>
+                            <div class="card-body" style="background-color: var(--card-bg); color: var(--text-color);">
+                                <div class="mb-3">
+                                    <form action="{% url 'scanner:scan_network' %}" method="post" class="d-inline">
+                                        {% csrf_token %}
+                                        <button type="submit" class="btn btn-success" style="background-color: var(--success-color); border-color: var(--success-color);">
+                                            <i class="fas fa-search me-1"></i>Scan Network
+                                        </button>
+                                    </form>
+
+                                    <form action="{% url 'scanner:clear_network_devices' %}" method="post" class="d-inline ms-2" onsubmit="return confirm('Are you sure you want to clear all network devices? This action cannot be undone.');">
+                                        {% csrf_token %}
+                                        <button type="submit" class="btn btn-danger" style="background-color: var(--danger-color); border-color: var(--danger-color);">
+                                            <i class="fas fa-trash-alt me-1"></i>Clear Devices
+                                        </button>
+                                    </form>
+
+                                    <button id="clear-cache-btn" class="btn btn-warning d-inline ms-2" style="background-color: var(--warning-color); border-color: var(--warning-color);">
+                                        <i class="fas fa-trash-alt me-1"></i>Clear Cache
+                                    </button>
+                                </div>
+
+                                {% if devices %}
+                                    <div class="table-responsive">
+                                        <table class="table table-hover" style="background-color: #242736; border: 1px solid #3a3f52; border-collapse: separate; border-spacing: 0;">
+                                            <thead>
+                                                <tr style="background-color: #242736; color: #ffffff;">
+                                                    <th style="border-bottom: 2px solid #3a3f52; padding: 12px 15px;">IP Address</th>
+                                                    <th style="border-bottom: 2px solid #3a3f52; padding: 12px 15px;">MAC Address</th>
+                                                    <th style="border-bottom: 2px solid #3a3f52; padding: 12px 15px;">Vendor</th>
+                                                    <th style="border-bottom: 2px solid #3a3f52; padding: 12px 15px;">Last Seen</th>
+                                                    <th style="border-bottom: 2px solid #3a3f52; padding: 12px 15px;">Actions</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {% for device in devices %}
+                                                <tr style="color: #ffffff; background-color: {% cycle '#1a1d29' '#1e2130' %}; border-bottom: 1px solid #3a3f52;">
+                                                    <td style="border-top: none; padding: 12px 15px;">{{ device.ip_address }}</td>
+                                                    <td style="border-top: none; padding: 12px 15px;">{{ device.mac_address }}</td>
+                                                    <td style="border-top: none; padding: 12px 15px;">{{ device.vendor|default:"Unknown" }}</td>
+                                                    <td style="border-top: none; padding: 12px 15px;">{{ device.last_seen|date:"Y-m-d H:i" }}</td>
+                                                    <td style="border-top: none; padding: 12px 15px;">
+                                                        {% if device.ip_address in target_ips %}
+                                                            <span class="badge bg-success">Target</span>
+                                                        {% else %}
+                                                            <form action="{% url 'scanner:add_target' %}" method="post" class="d-inline">
+                                                                {% csrf_token %}
+                                                                <input type="hidden" name="ip_address" value="{{ device.ip_address }}">
+                                                                <button type="submit" class="btn btn-sm btn-outline-primary" style="color: #8a56ff; border-color: #8a56ff; background-color: transparent;">Add as Target</button>
+                                                            </form>
+                                                        {% endif %}
+                                                    </td>
+                                                </tr>
+                                                {% endfor %}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                {% else %}
+                                    <div class="alert alert-info">
+                                        No network devices discovered yet. Click "Scan Network" to discover devices.
+                                    </div>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-4">
+                        <div class="card mb-4">
+                            <div class="card-header text-white" style="background-color: var(--primary-color);">
+                                <h5 class="mb-0">Target Systems</h5>
+                            </div>
+                            <div class="card-body" style="background-color: var(--card-bg); color: var(--text-color);">
+                                {% if targets %}
+                                    <div class="list-group">
+                                        {% for target in targets %}
+                                            <a href="#" class="list-group-item list-group-item-action target-item"
+                                               data-target-id="{{ target.id }}" data-target-ip="{{ target.ip_address }}"
+                                               style="color: var(--text-color);">
+                                                <div class="d-flex w-100 justify-content-between">
+                                                    <h6 class="mb-1">{{ target.ip_address }}</h6>
+                                                    <small>{{ target.last_scan|default:"Never scanned"|date:"Y-m-d H:i" }}</small>
+                                                </div>
+                                                <small>{{ target.hostname|default:"Unknown hostname" }}</small>
+                                            </a>
+                                        {% endfor %}
+                                    </div>
+                                {% else %}
+                                    <div class="alert alert-info">
+                                        No target systems added yet.
+                                        <a href="{% url 'scanner:add_target' %}" class="alert-link">Add a target</a> to get started.
+                                    </div>
+                                {% endif %}
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-header text-white" style="background-color: var(--info-color);">
+                                <h5 class="mb-0">Available Commands</h5>
+                            </div>
+                            <div class="card-body" style="background-color: var(--card-bg); color: var(--text-color);">
+                                <div class="list-group command-list" style="display: none;">
+                                    <!-- Basic Network Commands -->
+                                    <div class="list-group-item list-group-item-info">Basic Network Commands</div>
+
+                                    <button class="list-group-item list-group-item-action command-item"
+                                            data-command-code="3" data-command-name="Network Scan"
+                                            style="color: var(--text-color);">
+                                        <i class="fas fa-search me-2"></i>Network Scan
+                                    </button>
+
+                                    <button class="list-group-item list-group-item-action command-item"
+                                            data-command-code="6" data-command-name="Full Network Info">
+                                        <i class="fas fa-file-alt me-2"></i>Full Network Report
+                                    </button>
+
+                                    <!-- Network Discovery -->
+                                    <div class="list-group-item list-group-item-info">Network Discovery</div>
+
+                                    <button class="list-group-item list-group-item-action command-item"
+                                            data-command-code="48" data-command-name="ARP Scan">
+                                        <i class="fas fa-network-wired me-2"></i>ARP Scan
+                                    </button>
+
+                                    <button class="list-group-item list-group-item-action command-item"
+                                            data-command-code="49" data-command-name="DNS Cache">
+                                        <i class="fas fa-server me-2"></i>DNS Cache
+                                    </button>
+
+                                    <button class="list-group-item list-group-item-action command-item"
+                                            data-command-code="50" data-command-name="Windows Network Profile">
+                                        <i class="fas fa-project-diagram me-2"></i>Network Profile
+                                    </button>
+
+                                    <!-- Network Services -->
+                                    <div class="list-group-item list-group-item-info">Network Services</div>
+
+                                    <button class="list-group-item list-group-item-action command-item"
+                                            data-command-code="51" data-command-name="Network Shares">
+                                        <i class="fas fa-share-alt me-2"></i>Network Shares
+                                    </button>
+
+                                    <button class="list-group-item list-group-item-action command-item"
+                                            data-command-code="53" data-command-name="TCP/UDP Connections">
+                                        <i class="fas fa-plug me-2"></i>TCP/UDP Connections
+                                    </button>
+
+                                    <button class="list-group-item list-group-item-action command-item"
+                                            data-command-code="52" data-command-name="RPC Service Check">
+                                        <i class="fas fa-cogs me-2"></i>RPC Services
+                                    </button>
+
+                                    <!-- Port Scanning -->
+                                    <div class="list-group-item list-group-item-info">Port Scanning</div>
+
+                                    <button class="list-group-item list-group-item-action command-item"
+                                            data-command-code="54" data-command-name="Port Scanner">
+                                        <i class="fas fa-door-open me-2"></i>Port Scanner
+                                    </button>
+
+                                    <button class="list-group-item list-group-item-action command-item"
+                                            data-command-code="55" data-command-name="Banner Grabber">
+                                        <i class="fas fa-flag me-2"></i>Banner Grabber
+                                    </button>
+                                </div>
+                                <div class="alert alert-info select-target-message">
+                                    Please select a target system first.
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-md-8">
+                        <div class="card bg-dark border-secondary">
+                            <div class="card-header text-white" style="background-color: var(--success-color);">
+                                <h5 class="mb-0 result-title">Results</h5>
+                            </div>
+                            <div class="card-body result-container" id="result-container" style="background-color: var(--primary-bg-color); color: var(--text-color);">
+                                <div class="alert alert-info">
+                                    Select a target and command to view results.
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    $(document).ready(function() {
+        let selectedTargetId = null;
+        let selectedTargetIp = null;
+
+        // Handle target selection
+        $('.target-item').click(function(e) {
+            e.preventDefault();
+
+            // Update selected target
+            selectedTargetId = $(this).data('target-id');
+            selectedTargetIp = $(this).data('target-ip');
+
+            // Update UI
+            $('.target-item').removeClass('active');
+            $(this).addClass('active');
+
+            // Show commands
+            $('.command-list').show();
+            $('.select-target-message').hide();
+
+            // Update result title
+            $('.result-title').text(`Results for ${selectedTargetIp}`);
+
+            // Check if we have cached data for this target
+            if (NetworkDevicesData.hasDevicesData(selectedTargetId)) {
+                // Load cached data
+                const cachedData = NetworkDevicesData.loadDevices(selectedTargetId);
+                $('#result-container').html(cachedData);
+                console.log(`Loaded cached network data for target ${selectedTargetId}`);
+            } else {
+                // No cached data, show default message
+                $('#result-container').html('<div class="alert alert-info">Select a command to run.</div>');
+            }
+        });
+
+        // Handle command selection
+        $('.command-item').click(function() {
+            if (selectedTargetId) {
+                const commandCode = $(this).data('command-code');
+                const commandName = $(this).data('command-name');
+
+                // Update UI
+                $('.command-item').removeClass('active');
+                $(this).addClass('active');
+
+                // Send command
+                sendCommand(selectedTargetId, commandCode, commandName);
+
+                // Save the result to localStorage after a delay to allow the command to complete
+                setTimeout(function() {
+                    const resultHtml = $('#result-container').html();
+                    if (resultHtml && !resultHtml.includes('spinner-border')) {
+                        NetworkDevicesData.saveDevices(selectedTargetId, resultHtml);
+                        console.log(`Saved network data for target ${selectedTargetId}`);
+                    }
+                }, 5000);
+            }
+        });
+
+        // Handle clear cache button
+        $('#clear-cache-btn').click(function() {
+            if (confirm('Are you sure you want to clear all cached network data? This will not affect the database.')) {
+                NetworkDevicesData.clearAllDevices();
+                alert('Network data cache cleared successfully.');
+            }
+        });
+    });
+
+    // Override the original sendCommand function to add caching
+    const originalSendCommand = window.sendCommand;
+    window.sendCommand = function(targetId, commandCode, commandName) {
+        // Call the original function
+        originalSendCommand(targetId, commandCode, commandName);
+
+        // Add a hook to save the result when it's complete
+        const checkForResults = setInterval(function() {
+            const resultContainer = $('#result-container');
+            const content = resultContainer.html();
+
+            // If the content doesn't contain a loading indicator and is not empty
+            if (content && !content.includes('spinner-border') && !content.includes('progress-bar')) {
+                clearInterval(checkForResults);
+
+                // Save the result to localStorage
+                NetworkDevicesData.saveDevices(targetId, content);
+                console.log(`Saved network data for target ${targetId}`);
+            }
+        }, 1000);
+    };
+</script>
+{% endblock %}

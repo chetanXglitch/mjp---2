@@ -1,0 +1,1255 @@
+<!DOCTYPE html>
+{% load static %}
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Rex - Security Assessment Tool{% endblock %}</title>
+    <!-- Bootstrap CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/css/bootstrap.min.css" rel="stylesheet">
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    {% block extra_css %}{% endblock %}
+    <style>
+        :root {
+            --primary-color: #1a1d29;      /* Dark background */
+            --secondary-color: #242736;    /* Slightly lighter background */
+            --accent-color: #8a56ff;       /* Purple accent */
+            --success-color: #00d09c;      /* Green */
+            --warning-color: #ff9f43;      /* Orange */
+            --danger-color: #ff5e5e;       /* Red */
+            --info-color: #00b8d9;         /* Blue */
+            --light-color: #2e3446;        /* Light background for cards */
+            --dark-color: #151823;         /* Darker background */
+            --text-color: #ffffff;         /* Light text */
+            --text-secondary: #a3aed0;     /* Secondary text */
+            --border-radius: 12px;         /* Rounded corners */
+            --box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25); /* Shadow */
+            --card-bg: #1b1f2e;            /* Card background */
+            --sidebar-bg: #111319;         /* Sidebar background */
+            --chart-color1: #ff5e5e;       /* Chart color 1 */
+            --chart-color2: #8a56ff;       /* Chart color 2 */
+            --chart-color3: #00d09c;       /* Chart color 3 */
+            --chart-color4: #00b8d9;       /* Chart color 4 */
+
+            /* Additional dark mode variables */
+            --primary-bg-color: #1a1d29;   /* Main background color */
+            --secondary-bg-color: #242736; /* Secondary background color */
+            --border-color: #2c3040;       /* Border color for elements */
+            --hover-color: rgba(138, 86, 255, 0.15); /* Hover background color */
+            --active-color: rgba(138, 86, 255, 0.25); /* Active background color */
+        }
+
+        body {
+            background-color: var(--primary-color);
+            color: var(--text-color);
+            font-family: 'Inter', 'Segoe UI', Roboto, -apple-system, BlinkMacSystemFont, sans-serif;
+        }
+
+        .navbar {
+            background-color: var(--dark-color) !important;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+        }
+
+        .sidebar {
+            min-height: calc(100vh - 56px);
+            background-color: var(--sidebar-bg);
+            color: var(--text-color);
+            box-shadow: var(--box-shadow);
+            border-right: 1px solid rgba(255, 255, 255, 0.05);
+        }
+
+        .sidebar a {
+            color: var(--text-secondary);
+            text-decoration: none;
+            padding: 12px 18px;
+            display: flex;
+            align-items: center;
+            border-radius: var(--border-radius);
+            margin: 8px 12px;
+            transition: all 0.3s ease;
+            font-weight: 500;
+        }
+
+        .sidebar a i {
+            margin-right: 12px;
+            font-size: 1.1rem;
+        }
+
+        .sidebar a:hover {
+            background-color: rgba(138, 86, 255, 0.1);
+            color: var(--accent-color);
+        }
+
+        .sidebar a.active {
+            background-color: var(--accent-color);
+            color: white;
+            box-shadow: 0 4px 10px rgba(138, 86, 255, 0.4);
+        }
+
+        .card {
+            border: none;
+            border-radius: var(--border-radius);
+            box-shadow: var(--box-shadow);
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+            overflow: hidden;
+            background-color: var(--card-bg);
+            margin-bottom: 20px;
+        }
+
+        .card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
+        }
+
+        .card-header {
+            font-weight: 600;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            background-color: rgba(0, 0, 0, 0.1);
+            padding: 15px 20px;
+        }
+
+        .card-body {
+            background-color: var(--card-bg);
+            color: var(--text-color);
+        }
+
+        .btn {
+            border-radius: var(--border-radius);
+            font-weight: 500;
+            padding: 0.5rem 1.25rem;
+            transition: all 0.3s ease;
+            border: none;
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
+        }
+
+        .btn-primary {
+            background-color: var(--accent-color);
+            border-color: var(--accent-color);
+        }
+
+        .btn-primary:hover {
+            background-color: #9d6fff;
+            border-color: #9d6fff;
+        }
+
+        .btn-success {
+            background-color: var(--success-color);
+            border-color: var(--success-color);
+        }
+
+        .btn-success:hover {
+            background-color: #0fdcaa;
+            border-color: #0fdcaa;
+        }
+
+        .btn-danger {
+            background-color: var(--danger-color);
+            border-color: var(--danger-color);
+        }
+
+        .btn-danger:hover {
+            background-color: #ff7575;
+            border-color: #ff7575;
+        }
+
+        .btn-info {
+            background-color: var(--info-color);
+            border-color: var(--info-color);
+        }
+
+        .btn-info:hover {
+            background-color: #22c5e5;
+            border-color: #22c5e5;
+        }
+
+        .btn-warning {
+            background-color: var(--warning-color);
+            border-color: var(--warning-color);
+        }
+
+        .btn-warning:hover {
+            background-color: #ffad60;
+            border-color: #ffad60;
+        }
+
+        /* Outline buttons for dark theme */
+        .btn-outline-primary {
+            color: var(--accent-color);
+            border-color: var(--accent-color);
+        }
+
+        .btn-outline-primary:hover {
+            background-color: var(--accent-color);
+            border-color: var(--accent-color);
+            color: white;
+        }
+
+        .btn-outline-secondary {
+            color: var(--text-secondary);
+            border-color: var(--border-color);
+        }
+
+        .btn-outline-secondary:hover {
+            background-color: var(--light-color);
+            border-color: var(--border-color);
+            color: var(--text-color);
+        }
+
+        .btn-outline-light {
+            color: var(--text-color);
+            border-color: var(--border-color);
+        }
+
+        .btn-outline-light:hover {
+            background-color: rgba(255, 255, 255, 0.1);
+            border-color: var(--border-color);
+            color: var(--text-color);
+        }
+
+        /* Fix dropdown items hover */
+        .dropdown-item {
+            color: var(--text-color) !important;
+        }
+
+        .dropdown-item:hover, .dropdown-item:focus {
+            background-color: var(--hover-color);
+            color: var(--text-color) !important;
+        }
+
+        /* Fix button colors for dark theme */
+        .btn-info, .btn-primary, .btn-success, .btn-danger, .btn-warning {
+            color: white !important;
+        }
+
+        .btn-info:hover, .btn-primary:hover, .btn-success:hover, .btn-danger:hover, .btn-warning:hover {
+            color: white !important;
+        }
+
+        /* Fix table styling for dark theme */
+        .table {
+            color: var(--text-color) !important;
+            border-collapse: separate;
+            border-spacing: 0;
+        }
+
+        .table tbody tr {
+            background-color: var(--card-bg) !important;
+            color: var(--text-color) !important;
+        }
+
+        .table thead tr {
+            background-color: var(--secondary-color) !important;
+            color: var(--text-color) !important;
+        }
+
+        .table th {
+            border-bottom: 2px solid var(--border-color) !important;
+            border-top: none !important;
+            padding: 12px 15px !important;
+        }
+
+        .table td {
+            border-top: none !important;
+            border-bottom: 1px solid var(--border-color) !important;
+            padding: 12px 15px !important;
+        }
+
+        /* Fix table row hover */
+        .table-hover tbody tr:hover {
+            color: #ffffff !important;
+            background-color: var(--hover-color) !important;
+        }
+
+        /* Ensure text stays white on hover (except for vulnerability details) */
+        .table-hover tbody tr:hover td {
+            color: #ffffff !important;
+        }
+
+        /* Keep vulnerability details text black on hover */
+        .table-hover tbody tr.collapse:hover td.bg-light,
+        .table-hover tbody tr.collapse:hover td.bg-light * {
+            color: #333 !important;
+            background-color: #f8f9fa !important;
+        }
+
+        /* Force all table text to be white except for vulnerability details */
+        .table td, .table th, .table tr {
+            color: #ffffff !important;
+        }
+
+        /* Make vulnerability details text black */
+        .bg-light.text-dark,
+        .bg-light.text-dark *,
+        tr.collapse td.bg-light,
+        tr.collapse td.bg-light * {
+            color: #333 !important;
+            background-color: #f8f9fa !important;
+        }
+
+        /* Add border to tables */
+        .table-responsive .table {
+            border: 1px solid var(--border-color);
+            border-radius: var(--border-radius);
+            overflow: hidden;
+        }
+
+        .bg-primary {
+            background-color: var(--accent-color) !important;
+        }
+
+        .bg-success {
+            background-color: var(--success-color) !important;
+        }
+
+        .bg-danger {
+            background-color: var(--danger-color) !important;
+        }
+
+        .bg-info {
+            background-color: var(--info-color) !important;
+        }
+
+        .bg-warning {
+            background-color: var(--warning-color) !important;
+        }
+
+        .bg-dark {
+            background-color: var(--dark-color) !important;
+        }
+
+        .table {
+            border-radius: var(--border-radius);
+            overflow: hidden;
+            color: var(--text-color);
+            background-color: transparent;
+        }
+
+        .table thead th {
+            background-color: rgba(0, 0, 0, 0.2);
+            color: var(--text-color);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            padding: 12px 15px;
+            font-weight: 600;
+        }
+
+        .table tbody td {
+            border-color: rgba(255, 255, 255, 0.05);
+            padding: 12px 15px;
+            vertical-align: middle;
+        }
+
+        .table-striped tbody tr:nth-of-type(odd) {
+            background-color: rgba(255, 255, 255, 0.02);
+        }
+
+        .table-hover tbody tr:hover {
+            background-color: rgba(138, 86, 255, 0.05);
+        }
+
+        .progress {
+            height: 10px;
+            border-radius: 5px;
+            background-color: rgba(255, 255, 255, 0.1);
+        }
+
+        .alert {
+            border-radius: var(--border-radius);
+            border: 1px solid var(--border-color);
+            background-color: var(--secondary-bg-color);
+            color: var(--text-color);
+        }
+
+        .alert-info {
+            background-color: rgba(0, 184, 217, 0.1);
+            border-color: rgba(0, 184, 217, 0.2);
+            color: var(--text-color);
+        }
+
+        .alert-success {
+            background-color: rgba(0, 208, 156, 0.1);
+            border-color: rgba(0, 208, 156, 0.2);
+            color: var(--text-color);
+        }
+
+        .alert-warning {
+            background-color: rgba(255, 159, 67, 0.1);
+            border-color: rgba(255, 159, 67, 0.2);
+            color: var(--text-color);
+        }
+
+        .alert-danger {
+            background-color: rgba(255, 94, 94, 0.1);
+            border-color: rgba(255, 94, 94, 0.2);
+            color: var(--text-color);
+        }
+
+        .badge {
+            font-weight: 500;
+            padding: 0.35em 0.65em;
+            border-radius: 10px;
+        }
+        /* Custom styles for content area */
+        .content {
+            padding: 25px;
+        }
+
+        .page-title {
+            color: var(--text-color);
+            font-weight: 600;
+            margin-bottom: 25px;
+        }
+
+        .device-card {
+            transition: all 0.3s ease;
+            background-color: var(--card-bg);
+            border-radius: var(--border-radius);
+            overflow: hidden;
+        }
+
+        .device-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
+        }
+
+        pre {
+            background-color: var(--light-color);
+            padding: 15px;
+            border-radius: var(--border-radius);
+            white-space: pre-wrap;
+            max-height: 500px;
+            overflow-y: auto;
+            color: var(--text-color);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+        }
+
+        .result-container {
+            max-height: 600px;
+            overflow-y: auto;
+            background-color: var(--primary-bg-color);
+            color: var(--text-color);
+            border-radius: var(--border-radius);
+            padding: 15px;
+            border: 1px solid var(--border-color);
+        }
+
+        /* Ensure all content in result container is properly styled for dark mode */
+        .result-container table {
+            color: var(--text-color);
+        }
+
+        .result-container pre {
+            background-color: var(--secondary-bg-color);
+            color: var(--text-color);
+            border-color: var(--border-color);
+        }
+
+        .result-container .bg-light {
+            background-color: var(--secondary-bg-color) !important;
+            color: var(--text-color);
+        }
+
+        /* Stat cards */
+        .stat-card {
+            border-radius: var(--border-radius);
+            padding: 20px;
+            position: relative;
+            overflow: hidden;
+            min-height: 120px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        .stat-card .stat-icon {
+            position: absolute;
+            right: 20px;
+            top: 20px;
+            font-size: 2.5rem;
+            opacity: 0.2;
+        }
+
+        .stat-card .stat-value {
+            font-size: 2.5rem;
+            font-weight: 700;
+            margin-bottom: 5px;
+        }
+
+        .stat-card .stat-label {
+            font-size: 0.9rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            opacity: 0.8;
+        }
+
+        /* Chart containers */
+        .chart-container {
+            position: relative;
+            margin: auto;
+            height: 300px;
+            width: 100%;
+        }
+
+        /* Risk score gauge */
+        .risk-score {
+            position: relative;
+            width: 200px;
+            height: 200px;
+            margin: 0 auto;
+        }
+
+        .risk-score .score-value {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 2.5rem;
+            font-weight: 700;
+        }
+
+        .risk-score .score-label {
+            position: absolute;
+            top: 70%;
+            left: 50%;
+        }
+
+        /* Modal styling for dark theme */
+        .modal-content {
+            background-color: var(--card-bg);
+            color: var(--text-color);
+            border: 1px solid var(--border-color);
+            border-radius: var(--border-radius);
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
+        }
+
+        .modal-header {
+            border-bottom: 1px solid var(--border-color);
+            background-color: var(--secondary-color);
+            color: var(--text-color);
+            padding: 15px 20px;
+        }
+
+        .modal-footer {
+            border-top: 1px solid var(--border-color);
+            background-color: var(--secondary-color);
+            padding: 15px 20px;
+        }
+
+        .modal-body {
+            padding: 20px;
+            font-size: 1rem;
+        }
+
+        .btn-close {
+            color: var(--text-color);
+            opacity: 0.8;
+            filter: invert(1) grayscale(100%) brightness(200%);
+        }
+
+        /* Ensure all modals have proper content */
+        .modal:not(.show) {
+            display: none;
+        }
+
+        /* Fix for empty modals */
+        .modal-dialog {
+            min-width: 320px;
+        }
+            transform: translateX(-50%);
+            font-size: 0.9rem;
+            opacity: 0.8;
+        }
+    </style>
+</head>
+<body>
+    <!-- Navigation -->
+    <nav class="navbar navbar-expand-lg navbar-dark">
+        <div class="container-fluid">
+            <a class="navbar-brand" href="{% url 'scanner:index' %}">
+                <img src="{% static 'scanner/images/rex-logo.svg' %}" alt="Rex Security" height="40" class="me-2">
+            </a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="navbarNav">
+                <div class="ms-auto d-flex align-items-center">
+                    <!-- Search Bar -->
+                    <div class="position-relative me-3 d-none d-lg-block">
+                        <input type="text" class="form-control bg-dark border-0 text-white" placeholder="Search Here" style="border-radius: 20px; padding-left: 40px; width: 300px;">
+                        <i class="fas fa-search position-absolute" style="left: 15px; top: 10px; color: #a3aed0;"></i>
+                    </div>
+
+                    {% if user.is_authenticated %}
+                    <!-- Action Buttons -->
+                    <div class="d-flex me-3">
+                        <a class="btn btn-sm btn-outline-light me-2" href="{% url 'scanner:add_target' %}" style="border-radius: 20px;">
+                            <i class="fas fa-plus me-1"></i>Add Target
+                        </a>
+                        <a class="btn btn-sm btn-outline-light" href="{% url 'scanner:scan_network' %}"
+                           onclick="event.preventDefault(); document.getElementById('scan-network-form').submit();"
+                           style="border-radius: 20px;">
+                            <i class="fas fa-search me-1"></i>Scan Network
+                        </a>
+                        <form id="scan-network-form" action="{% url 'scanner:scan_network' %}" method="post" style="display: none;">
+                            {% csrf_token %}
+                        </form>
+                    </div>
+
+                    <!-- Notification Icon -->
+                    <div class="me-3 position-relative">
+                        <a href="#" class="text-white">
+                            <i class="fas fa-bell fs-5"></i>
+                            <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger">
+                                3
+                            </span>
+                        </a>
+                    </div>
+
+                    <!-- User Menu -->
+                    <div class="dropdown">
+                        <a class="dropdown-toggle d-flex align-items-center text-decoration-none text-white" href="#" id="userDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                            <div class="rounded-circle bg-accent d-flex align-items-center justify-content-center me-2" style="width: 35px; height: 35px; background-color: var(--accent-color);">
+                                <i class="fas fa-user"></i>
+                            </div>
+                        </a>
+                        <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="userDropdown" style="background-color: var(--card-bg); border: 1px solid rgba(255,255,255,0.1);">
+                            <li><a class="dropdown-item text-white" href="{% url 'scanner:software_vuln_scan_home' %}" style="color: var(--text-color) !important;"><i class="fas fa-laptop-code me-2"></i>Software Vulnerabilities</a></li>
+                            <li><a class="dropdown-item text-white" href="{% url 'password_change' %}" style="color: var(--text-color) !important;"><i class="fas fa-key me-2"></i>Change Password</a></li>
+                            <li><hr class="dropdown-divider" style="border-color: rgba(255,255,255,0.1);"></li>
+                            <li>
+                                <a class="dropdown-item text-white" href="{% url 'logout' %}" style="color: var(--text-color) !important;">
+                                    <i class="fas fa-sign-out-alt me-2"></i>Logout
+                                </a>
+                            </li>
+                        </ul>
+                    </div>
+                    {% else %}
+                    <div class="d-flex">
+                        <a class="btn btn-sm btn-outline-light me-2" href="{% url 'register' %}" style="border-radius: 20px;">
+                            <i class="fas fa-user-plus me-1"></i>Register
+                        </a>
+                        <a class="btn btn-sm btn-primary" href="{% url 'login' %}" style="border-radius: 20px;">
+                            <i class="fas fa-sign-in-alt me-1"></i>Login
+                        </a>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container-fluid">
+        <div class="row">
+            <!-- Sidebar -->
+            <div class="col-md-2 px-0 sidebar">
+                <div class="py-4 px-3 mb-2">
+                    <div class="text-center mb-3">
+                        <div class="logo-container d-inline-block position-relative">
+                            <img src="{% static 'scanner/images/rex-logo.svg' %}" alt="Rex Security" width="80" height="80" class="mb-2">
+                            <div class="logo-glow position-absolute" style="top: 0; left: 0; width: 100%; height: 100%; background: radial-gradient(circle, rgba(138,86,255,0.3) 0%, rgba(138,86,255,0) 70%); filter: blur(8px); z-index: -1;"></div>
+                        </div>
+                        <!-- Text Logo -->
+                        <h3 class="mb-1" style="color: var(--accent-color); font-weight: 700; text-transform: lowercase;">rex</h3>
+                    </div>
+
+                    <!-- Welcome Message -->
+                    <div class="text-center mb-3">
+                        <p class="small mb-0" style="color: var(--text-secondary); font-style: italic;">Security is a process, not a product.</p>
+                    </div>
+                </div>
+
+                <!-- Navigation Categories -->
+                <div class="px-3 mb-4">
+                    <h6 class="text-uppercase mb-3" style="color: var(--text-secondary); font-size: 0.8rem; letter-spacing: 1px;">General</h6>
+                    <ul class="nav flex-column">
+                        <li class="nav-item">
+                            <a href="{% url 'scanner:index' %}" class="nav-link {% if request.path == '/scanner/' %}active{% endif %}">
+                                <i class="fas fa-chart-pie"></i>Overview
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a href="#" class="nav-link">
+                                <i class="fas fa-file-alt"></i>Files
+                            </a>
+                        </li>
+                    </ul>
+                </div>
+
+                <div class="px-3 mb-4">
+                    <h6 class="text-uppercase mb-3" style="color: var(--text-secondary); font-size: 0.8rem; letter-spacing: 1px;">Security</h6>
+                    <ul class="nav flex-column">
+                        <li class="nav-item">
+                            <a href="{% url 'scanner:vulnerability_dashboard' %}" class="nav-link {% if '/vulnerabilities/' in request.path %}active{% endif %}">
+                                <i class="fas fa-shield-alt"></i>Vulnerability Management
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a href="{% url 'scanner:port_scanner_home' %}" class="nav-link {% if '/port-scanner/' in request.path %}active{% endif %}">
+                                <i class="fas fa-radar"></i>Port Scanner
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a href="{% url 'scanner:network_monitor_dashboard' %}" class="nav-link {% if '/network-monitor/' in request.path %}active{% endif %}">
+                                <i class="fas fa-chart-line"></i>Network Monitoring
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a href="{% url 'scanner:network_alerts' %}" class="nav-link {% if '/network-alerts/' in request.path %}active{% endif %}">
+                                <i class="fas fa-bell"></i>Security Alerts
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a href="{% url 'scanner:software_vuln_scan_home' %}" class="nav-link {% if '/software-vulnerabilities/' in request.path %}active{% endif %}">
+                                <i class="fas fa-laptop-code"></i>Software Vulnerabilities
+                            </a>
+                        </li>
+                    </ul>
+                </div>
+
+                <div class="px-3 mb-4">
+                    <h6 class="text-uppercase mb-3" style="color: var(--text-secondary); font-size: 0.8rem; letter-spacing: 1px;">Reports</h6>
+                    <ul class="nav flex-column">
+                        <li class="nav-item">
+                            <a href="{% url 'scanner:os_info' %}" class="nav-link {% if '/os-info/' in request.path %}active{% endif %}">
+                                <i class="fas fa-exclamation-triangle"></i>OS Info
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a href="{% url 'scanner:network_info' %}" class="nav-link {% if '/network-info/' in request.path %}active{% endif %}">
+                                <i class="fas fa-network-wired"></i>Network Information
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a href="{% url 'scanner:processes' %}" class="nav-link {% if '/processes/' in request.path %}active{% endif %}">
+                                <i class="fas fa-tasks"></i>Running Processes
+                            </a>
+                        </li>
+                    </ul>
+                </div>
+
+                <div class="px-3 mb-4">
+                    <h6 class="text-uppercase mb-3" style="color: var(--text-secondary); font-size: 0.8rem; letter-spacing: 1px;">Settings</h6>
+                    <ul class="nav flex-column">
+                        <li class="nav-item">
+                            <a href="{% url 'scanner:help_support' %}" class="nav-link {% if '/help-support/' in request.path %}active{% endif %}">
+                                <i class="fas fa-question-circle"></i>Help & Support
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a href="#" class="nav-link">
+                                <i class="fas fa-cog"></i>Settings
+                            </a>
+                        </li>
+                    </ul>
+                </div>
+
+                <!-- Upgrade Banner -->
+                <div class="px-3 mt-auto">
+                    <div class="p-3 rounded" style="background-color: rgba(138, 86, 255, 0.1); border: 1px solid rgba(138, 86, 255, 0.2);">
+                        <div class="text-center mb-2">
+                            <img src="https://via.placeholder.com/40" alt="Upgrade" class="mb-2">
+                            <p class="small mb-2">Additional features to enhance your security.</p>
+                            <a href="#" class="btn btn-sm btn-primary w-100" data-bs-toggle="modal" data-bs-target="#upgradeModal">Upgrade <i class="fas fa-arrow-right ms-1"></i></a>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Logout Button -->
+                <div class="px-3 py-3 mt-4">
+                    <a href="{% url 'logout' %}" class="btn btn-outline-light w-100">
+                        <i class="fas fa-sign-out-alt me-2"></i>Log Out
+                    </a>
+                </div>
+            </div>
+
+            <!-- Main Content -->
+            <div class="col-md-10 content">
+                <!-- Welcome Banner - Only shown on index page -->
+                {% if request.path == '/scanner/' %}
+                <div class="d-flex justify-content-between align-items-center mb-4">
+                    <div>
+                        <h4 class="mb-1">Welcome, {% if user.is_authenticated %}{{ user.username }}{% else %}Guest{% endif %}</h4>
+                        <p class="text-muted mb-0">Your security dashboard is ready.</p>
+                    </div>
+                </div>
+                {% endif %}
+
+                <!-- Messages -->
+                {% if messages %}
+                    {% for message in messages %}
+                        <div class="alert alert-{{ message.tags }} alert-dismissible fade show" role="alert" style="background-color: var(--light-color); color: var(--text-color);">
+                            {{ message }}
+                            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                        </div>
+                    {% endfor %}
+                {% endif %}
+
+                <!-- Page Title -->
+                <h2 class="page-title">{% block page_title %}{{ page_title|default:"Dashboard" }}{% endblock %}</h2>
+
+                <!-- Main Content -->
+                {% block content %}{% endblock %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/js/bootstrap.bundle.min.js"></script>
+    <!-- jQuery -->
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <!-- Chart.js and plugins -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@3.9.1/dist/chart.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@2.1.0/dist/chartjs-plugin-annotation.min.js"></script>
+    <script>
+        // Register the annotation plugin
+        Chart.register(ChartAnnotation);
+
+        // Auto-dismiss success notifications after 5 seconds
+        document.addEventListener('DOMContentLoaded', function() {
+            // Find all success alerts
+            const successAlerts = document.querySelectorAll('.alert-success');
+            const infoAlerts = document.querySelectorAll('.alert-info');
+
+            // Auto-dismiss success alerts after 5 seconds
+            successAlerts.forEach(function(alert) {
+                setTimeout(function() {
+                    // Create a bootstrap alert instance and close it
+                    const bsAlert = new bootstrap.Alert(alert);
+                    bsAlert.close();
+                }, 5000);
+            });
+
+            // Auto-dismiss info alerts after 8 seconds
+            infoAlerts.forEach(function(alert) {
+                setTimeout(function() {
+                    // Create a bootstrap alert instance and close it
+                    const bsAlert = new bootstrap.Alert(alert);
+                    bsAlert.close();
+                }, 8000);
+            });
+
+            // Fix empty modals
+            document.addEventListener('show.bs.modal', function(event) {
+                const modal = event.target;
+                const modalBody = modal.querySelector('.modal-body');
+                const modalTitle = modal.querySelector('.modal-title');
+
+                // If modal body is empty or contains only whitespace
+                if (!modalBody || !modalBody.innerHTML.trim()) {
+                    // Create a default modal body if it doesn't exist
+                    if (!modalBody) {
+                        const newModalBody = document.createElement('div');
+                        newModalBody.className = 'modal-body';
+                        newModalBody.innerHTML = 'Are you sure you want to proceed with this action?';
+
+                        // Insert after header or as first child of content
+                        const modalContent = modal.querySelector('.modal-content');
+                        const modalHeader = modal.querySelector('.modal-header');
+
+                        if (modalHeader) {
+                            modalHeader.insertAdjacentElement('afterend', newModalBody);
+                        } else if (modalContent) {
+                            modalContent.prepend(newModalBody);
+                        }
+                    } else {
+                        // Update existing empty modal body
+                        modalBody.innerHTML = 'Are you sure you want to proceed with this action?';
+                    }
+                }
+
+                // If modal title is empty or doesn't exist
+                if (!modalTitle || !modalTitle.innerHTML.trim()) {
+                    // Create a default modal title if it doesn't exist
+                    if (!modalTitle) {
+                        const modalHeader = modal.querySelector('.modal-header');
+                        if (modalHeader) {
+                            const newModalTitle = document.createElement('h5');
+                            newModalTitle.className = 'modal-title';
+                            newModalTitle.innerHTML = 'Confirmation';
+                            modalHeader.prepend(newModalTitle);
+                        }
+                    } else {
+                        // Update existing empty modal title
+                        modalTitle.innerHTML = 'Confirmation';
+                    }
+                }
+
+                // Ensure modal has a footer with buttons if it doesn't
+                const modalFooter = modal.querySelector('.modal-footer');
+                if (!modalFooter || !modalFooter.innerHTML.trim()) {
+                    // Create a default modal footer if it doesn't exist
+                    if (!modalFooter) {
+                        const newModalFooter = document.createElement('div');
+                        newModalFooter.className = 'modal-footer';
+                        newModalFooter.innerHTML = `
+                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                            <button type="button" class="btn btn-danger">Delete</button>
+                        `;
+
+                        // Insert at the end of content
+                        const modalContent = modal.querySelector('.modal-content');
+                        if (modalContent) {
+                            modalContent.appendChild(newModalFooter);
+                        }
+                    } else {
+                        // Update existing empty modal footer
+                        modalFooter.innerHTML = `
+                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                            <button type="button" class="btn btn-danger">Delete</button>
+                        `;
+                    }
+                }
+            });
+        });
+    </script>
+    <!-- Data Persistence -->
+    <script src="{% static 'js/data-persistence.js' %}"></script>
+
+    <style>
+        /* Additional styles for command execution */
+        .command-status {
+            margin-bottom: 15px;
+            padding: 10px;
+            border-radius: 5px;
+        }
+        .progress-bar {
+            transition: width 0.5s ease;
+        }
+        .command-info {
+            font-size: 0.9rem;
+            margin-top: 5px;
+            color: #6c757d;
+        }
+        .retry-button {
+            margin-top: 10px;
+        }
+
+        /* Styles for HTML reports */
+        .html-report {
+            max-width: 100%;
+            overflow-x: auto;
+        }
+        .html-report iframe {
+            width: 100%;
+            height: 600px;
+            border: none;
+        }
+    </style>
+
+    <script>
+        // Function to send a command to a target
+        function sendCommand(targetId, commandCode, commandName) {
+            // Get the result container
+            const resultContainer = document.getElementById('result-container');
+            if (!resultContainer) return;
+
+            // Determine if this is a complex command that might take longer
+            const isComplexCommand = [4, 5, 6].includes(commandCode);
+            const timeoutMessage = isComplexCommand ?
+                "This command may take up to 2 minutes to complete. Please be patient." :
+                "This command should complete within 30-60 seconds.";
+
+            // Show enhanced loading indicator with progress bar
+            resultContainer.innerHTML = `
+                <div class="command-status bg-light p-3">
+                    <h5><i class="fas fa-cog fa-spin me-2"></i>Running ${commandName}</h5>
+                    <div class="command-info mb-2">${timeoutMessage}</div>
+                    <div class="progress mb-3" style="height: 20px;">
+                        <div id="command-progress" class="progress-bar progress-bar-striped progress-bar-animated"
+                            role="progressbar" style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">
+                            Connecting...
+                        </div>
+                    </div>
+                    <div id="status-message">Establishing connection to target...</div>
+                </div>
+                <div id="command-result"></div>
+            `;
+
+            // Start progress animation
+            let progressBar = document.getElementById('command-progress');
+            let statusMessage = document.getElementById('status-message');
+            let commandResult = document.getElementById('command-result');
+
+            // Simulate connection progress
+            setTimeout(() => {
+                progressBar.style.width = '15%';
+                progressBar.setAttribute('aria-valuenow', '15');
+                progressBar.textContent = 'Connected';
+                statusMessage.textContent = 'Connected to target. Sending command...';
+            }, 500);
+
+            setTimeout(() => {
+                progressBar.style.width = '30%';
+                progressBar.setAttribute('aria-valuenow', '30');
+                statusMessage.textContent = 'Command sent. Waiting for response...';
+            }, 1000);
+
+            // For complex commands, show a more realistic progress indication
+            if (isComplexCommand) {
+                setTimeout(() => {
+                    progressBar.style.width = '45%';
+                    progressBar.setAttribute('aria-valuenow', '45');
+                    statusMessage.textContent = 'Processing command on target system...';
+                }, 5000);
+
+                setTimeout(() => {
+                    progressBar.style.width = '60%';
+                    progressBar.setAttribute('aria-valuenow', '60');
+                    statusMessage.textContent = 'Collecting data from target...';
+                }, 15000);
+            }
+
+            // Send the command
+            fetch(`/scanner/target/${targetId}/command/${commandCode}/`, {
+                // Add a longer timeout for the fetch request
+                signal: AbortSignal.timeout(isComplexCommand ? 180000 : 90000) // 3 minutes or 1.5 minutes
+            })
+            .then(response => {
+                // Update progress
+                progressBar.style.width = '80%';
+                progressBar.setAttribute('aria-valuenow', '80');
+                statusMessage.textContent = 'Response received. Processing data...';
+
+                return response.json();
+            })
+            .then(data => {
+                // Complete progress
+                progressBar.style.width = '100%';
+                progressBar.setAttribute('aria-valuenow', '100');
+                progressBar.classList.remove('progress-bar-animated');
+
+                if (data.status === 'success') {
+                    statusMessage.textContent = 'Command completed successfully!';
+                    progressBar.classList.remove('progress-bar-striped');
+                    progressBar.classList.add('bg-success');
+
+                    try {
+                        // Check if the result is HTML content
+                        if (data.result_data.trim().startsWith('<!DOCTYPE html>') ||
+                            data.result_data.trim().startsWith('<html>')) {
+                            // It's a full HTML document, create an iframe to display it properly
+                            const iframeContainer = document.createElement('div');
+                            iframeContainer.className = 'html-report';
+
+                            // Create a blob URL for the HTML content
+                            const blob = new Blob([data.result_data], {type: 'text/html'});
+                            const url = URL.createObjectURL(blob);
+
+                            // Create an iframe and set its source to the blob URL
+                            const iframe = document.createElement('iframe');
+                            iframe.src = url;
+
+                            // Add the iframe to the container
+                            iframeContainer.appendChild(iframe);
+                            commandResult.innerHTML = '';
+                            commandResult.appendChild(iframeContainer);
+                        } else if (data.result_data.trim().startsWith('<') &&
+                                  (data.result_data.includes('<table') ||
+                                   data.result_data.includes('<div') ||
+                                   data.result_data.includes('<pre'))) {
+                            // It's HTML fragment content, render it directly using jQuery's parseHTML
+                            const parsedHtml = $.parseHTML(data.result_data);
+                            $(commandResult).empty().append(parsedHtml);
+
+                            // Log the HTML content for debugging
+                            console.log("HTML content:", data.result_data.substring(0, 200) + "...");
+
+                            // Add a small delay to allow the DOM to update, then apply Bootstrap styling to tables
+                            setTimeout(() => {
+                                // Add Bootstrap classes to any tables that don't have them
+                                $(commandResult).find('table:not(.table)').addClass('table table-striped table-hover');
+
+                                // Make sure all tables are responsive
+                                $(commandResult).find('table').each(function() {
+                                    if (!$(this).parent().hasClass('table-responsive')) {
+                                        $(this).wrap('<div class="table-responsive"></div>');
+                                    }
+                                });
+                            }, 100);
+                        } else {
+                            // It's plain text, wrap in pre tags
+                            commandResult.innerHTML = `<pre style="white-space: pre-wrap; word-wrap: break-word; max-height: 500px; overflow-y: auto;">${data.result_data}</pre>`;
+                        }
+                    } catch (e) {
+                        console.error("Error rendering HTML content:", e);
+                        // Fallback to displaying as text if there's an error
+                        commandResult.innerHTML = `<pre style="white-space: pre-wrap; word-wrap: break-word; max-height: 500px; overflow-y: auto;">${data.result_data}</pre>`;
+                    }
+                } else {
+                    statusMessage.textContent = 'Command failed.';
+                    progressBar.classList.remove('progress-bar-striped');
+                    progressBar.classList.add('bg-danger');
+                    commandResult.innerHTML = `<div class="alert alert-danger">${data.message}</div>`;
+
+                    // Add retry button
+                    commandResult.innerHTML += `
+                        <button class="btn btn-warning retry-button" onclick="sendCommand(${targetId}, ${commandCode}, '${commandName}')">
+                            <i class="fas fa-redo me-1"></i>Retry Command
+                        </button>
+                    `;
+                }
+            })
+            .catch(error => {
+                // Error handling
+                progressBar.style.width = '100%';
+                progressBar.setAttribute('aria-valuenow', '100');
+                progressBar.classList.remove('progress-bar-striped', 'progress-bar-animated');
+                progressBar.classList.add('bg-danger');
+
+                statusMessage.textContent = 'Connection error or timeout.';
+                commandResult.innerHTML = `
+                    <div class="alert alert-danger">
+                        <p><strong>Error:</strong> ${error.message}</p>
+                        <p>The connection to the target may have timed out. This can happen if:</p>
+                        <ul>
+                            <li>The agent is not running on the target system</li>
+                            <li>The command is taking too long to complete</li>
+                            <li>There are network connectivity issues</li>
+                        </ul>
+                    </div>
+                    <button class="btn btn-warning retry-button" onclick="sendCommand(${targetId}, ${commandCode}, '${commandName}')">
+                        <i class="fas fa-redo me-1"></i>Retry Command
+                    </button>
+                `;
+            });
+        }
+    </script>
+
+    {% block extra_js %}{% endblock %}
+
+    <!-- Upgrade Modal -->
+    <div class="modal fade" id="upgradeModal" tabindex="-1" aria-labelledby="upgradeModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="upgradeModalLabel">Upgrade to Premium</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row">
+                        <div class="col-md-4 mb-4">
+                            <div class="card h-100">
+                                <div class="card-header text-center">
+                                    <h5>Basic</h5>
+                                    <h3 class="mt-2">$9.99<small>/month</small></h3>
+                                </div>
+                                <div class="card-body">
+                                    <ul class="list-unstyled">
+                                        <li class="mb-2"><i class="fas fa-check text-success me-2"></i> Advanced Vulnerability Scanning</li>
+                                        <li class="mb-2"><i class="fas fa-check text-success me-2"></i> Network Monitoring</li>
+                                        <li class="mb-2"><i class="fas fa-check text-success me-2"></i> Basic Reporting</li>
+                                        <li class="mb-2"><i class="fas fa-times text-danger me-2"></i> Automated Remediation</li>
+                                        <li class="mb-2"><i class="fas fa-times text-danger me-2"></i> Threat Intelligence</li>
+                                    </ul>
+                                </div>
+                                <div class="card-footer text-center">
+                                    <button class="btn btn-outline-primary w-100">Select Plan</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-4 mb-4">
+                            <div class="card h-100" style="border: 2px solid var(--accent-color); box-shadow: 0 0 15px rgba(138, 86, 255, 0.3);">
+                                <div class="card-header text-center" style="background-color: var(--accent-color);">
+                                    <h5>Professional</h5>
+                                    <h3 class="mt-2">$24.99<small>/month</small></h3>
+                                    <span class="badge bg-warning position-absolute top-0 end-0 translate-middle-y me-2">POPULAR</span>
+                                </div>
+                                <div class="card-body">
+                                    <ul class="list-unstyled">
+                                        <li class="mb-2"><i class="fas fa-check text-success me-2"></i> Advanced Vulnerability Scanning</li>
+                                        <li class="mb-2"><i class="fas fa-check text-success me-2"></i> Network Monitoring</li>
+                                        <li class="mb-2"><i class="fas fa-check text-success me-2"></i> Advanced Reporting</li>
+                                        <li class="mb-2"><i class="fas fa-check text-success me-2"></i> Automated Remediation</li>
+                                        <li class="mb-2"><i class="fas fa-times text-danger me-2"></i> Threat Intelligence</li>
+                                    </ul>
+                                </div>
+                                <div class="card-footer text-center">
+                                    <button class="btn btn-primary w-100">Select Plan</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-4 mb-4">
+                            <div class="card h-100">
+                                <div class="card-header text-center">
+                                    <h5>Enterprise</h5>
+                                    <h3 class="mt-2">$49.99<small>/month</small></h3>
+                                </div>
+                                <div class="card-body">
+                                    <ul class="list-unstyled">
+                                        <li class="mb-2"><i class="fas fa-check text-success me-2"></i> Advanced Vulnerability Scanning</li>
+                                        <li class="mb-2"><i class="fas fa-check text-success me-2"></i> Network Monitoring</li>
+                                        <li class="mb-2"><i class="fas fa-check text-success me-2"></i> Advanced Reporting</li>
+                                        <li class="mb-2"><i class="fas fa-check text-success me-2"></i> Automated Remediation</li>
+                                        <li class="mb-2"><i class="fas fa-check text-success me-2"></i> Threat Intelligence</li>
+                                    </ul>
+                                </div>
+                                <div class="card-footer text-center">
+                                    <button class="btn btn-outline-primary w-100">Select Plan</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mt-4">
+                        <h5>Premium Features</h5>
+                        <div class="row mt-3">
+                            <div class="col-md-6 mb-3">
+                                <div class="d-flex">
+                                    <div class="flex-shrink-0">
+                                        <i class="fas fa-shield-alt fs-3 text-primary"></i>
+                                    </div>
+                                    <div class="ms-3">
+                                        <h6>Advanced Protection</h6>
+                                        <p class="text-muted small">Real-time monitoring and protection against the latest threats and vulnerabilities.</p>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <div class="d-flex">
+                                    <div class="flex-shrink-0">
+                                        <i class="fas fa-chart-line fs-3 text-primary"></i>
+                                    </div>
+                                    <div class="ms-3">
+                                        <h6>Detailed Analytics</h6>
+                                        <p class="text-muted small">Comprehensive reports and analytics to track security posture over time.</p>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <div class="d-flex">
+                                    <div class="flex-shrink-0">
+                                        <i class="fas fa-robot fs-3 text-primary"></i>
+                                    </div>
+                                    <div class="ms-3">
+                                        <h6>Automated Remediation</h6>
+                                        <p class="text-muted small">Automatically fix common security issues without manual intervention.</p>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <div class="d-flex">
+                                    <div class="flex-shrink-0">
+                                        <i class="fas fa-headset fs-3 text-primary"></i>
+                                    </div>
+                                    <div class="ms-3">
+                                        <h6>Priority Support</h6>
+                                        <p class="text-muted small">Get priority access to our security experts for assistance and guidance.</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                    <button type="button" class="btn btn-primary">Contact Sales</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

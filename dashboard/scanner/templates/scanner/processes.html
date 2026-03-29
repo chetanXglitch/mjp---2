@@ -1,0 +1,549 @@
+{% extends 'scanner/base.html' %}
+{% load static %}
+
+{% block title %}Running Processes{% endblock %}
+
+{% block extra_css %}
+<style>
+    /* Dark mode styles for Memory Protection Analysis */
+    .modal-content {
+        background-color: var(--primary-bg-color);
+        color: var(--text-color);
+    }
+
+    .modal-body table {
+        color: var(--text-color);
+    }
+
+    .modal-body .table-striped tbody tr:nth-of-type(odd) {
+        background-color: rgba(255, 255, 255, 0.05);
+    }
+
+    .modal-body .bg-light {
+        background-color: var(--secondary-bg-color) !important;
+    }
+
+    .modal-body .text-success {
+        color: #4caf50 !important;
+    }
+
+    .modal-body .text-danger {
+        color: #f44336 !important;
+    }
+
+    .modal-body .card {
+        background-color: var(--secondary-bg-color);
+        border-color: var(--border-color);
+    }
+
+    .modal-body .card-header {
+        background-color: var(--secondary-color);
+        color: white;
+    }
+
+    .modal-body .progress {
+        background-color: var(--secondary-bg-color);
+    }
+
+    /* Dark mode styles for Process Table */
+    #process-table {
+        color: var(--text-color);
+        background-color: var(--primary-bg-color);
+    }
+
+    #process-table thead {
+        background-color: var(--secondary-color);
+        color: white;
+    }
+
+    #process-table tbody tr {
+        border-color: var(--border-color);
+    }
+
+    #process-table tbody tr:nth-of-type(odd) {
+        background-color: rgba(255, 255, 255, 0.05);
+    }
+
+    #process-table tbody tr:nth-of-type(even) {
+        background-color: var(--primary-bg-color);
+    }
+
+    .process-row:hover {
+        background-color: rgba(138, 86, 255, 0.15) !important;
+    }
+
+    /* Ensure hover on selected row maintains black text */
+    .process-row.table-primary:hover {
+        color: #000000 !important;
+    }
+
+    .process-row.table-primary {
+        background-color: rgba(138, 86, 255, 0.35) !important;
+        color: #000000 !important;
+        position: relative;
+        z-index: 1;
+        box-shadow: 0 0 8px rgba(138, 86, 255, 0.5);
+        border-left: 3px solid rgba(138, 86, 255, 0.8);
+        font-weight: 500;
+    }
+
+    /* Force black text on all cells in selected row */
+    .process-row.table-primary td {
+        color: #000000 !important;
+    }
+
+    /* Add a subtle pulsing effect to the selected row */
+    @keyframes pulse-highlight {
+        0% {
+            background-color: rgba(138, 86, 255, 0.35);
+        }
+        50% {
+            background-color: rgba(138, 86, 255, 0.45);
+        }
+        100% {
+            background-color: rgba(138, 86, 255, 0.35);
+        }
+    }
+
+    .process-row.table-primary {
+        animation: pulse-highlight 2s infinite;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <div class="row">
+        <div class="col-12">
+            <!-- Target Selection Card -->
+            <div class="card mb-4">
+                <div class="card-header py-3" style="background-color: var(--accent-color); color: white;">
+                    <h6 class="m-0 font-weight-bold">Select Target</h6>
+                </div>
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-6">
+                            <form id="target-form" method="get" action="{% url 'scanner:processes' %}">
+                                <div class="input-group">
+                                    <select class="form-control" name="target_id" id="target-select">
+                                        {% for target in targets %}
+                                            <option value="{{ target.id }}" {% if selected_target.id == target.id %}selected{% endif %}>
+                                                {{ target.ip_address }} {% if target.hostname %}({{ target.hostname }}){% endif %}
+                                            </option>
+                                        {% endfor %}
+                                    </select>
+                                    <div class="input-group-append">
+                                        <button class="btn btn-primary" type="submit" name="refresh" value="true" style="background-color: var(--accent-color); border-color: var(--accent-color);">
+                                            <i class="fas fa-sync-alt mr-1"></i> Get Processes
+                                        </button>
+                                    </div>
+                                </div>
+                            </form>
+                        </div>
+                        <div class="col-md-6 text-right">
+                            <div class="btn-group">
+                                <button class="btn btn-outline-secondary" id="export-csv">
+                                    <i class="fas fa-download mr-1"></i> Export to CSV
+                                </button>
+                                <button class="btn btn-outline-info" id="analyze-selected-btn" disabled>
+                                    <i class="fas fa-shield-alt mr-1"></i> Analyze Selected Process
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Processes Card -->
+            <div class="card mb-4">
+                <div class="card-header py-3 d-flex flex-row align-items-center justify-content-between" style="background-color: var(--info-color); color: white;">
+                    <h6 class="m-0 font-weight-bold">Running Processes</h6>
+                    <div class="dropdown no-arrow">
+                        <a class="dropdown-toggle" href="#" role="button" id="dropdownMenuLink"
+                            data-bs-toggle="dropdown" aria-expanded="false">
+                            <i class="fas fa-ellipsis-v fa-sm fa-fw text-gray-400"></i>
+                        </a>
+                        <div class="dropdown-menu dropdown-menu-end shadow animated--fade-in"
+                            aria-labelledby="dropdownMenuLink">
+                            <div class="dropdown-header">Actions:</div>
+                            <a class="dropdown-item" href="{% url 'scanner:processes' %}?target_id={{ selected_target.id }}&refresh=true">
+                                <i class="fas fa-sync fa-sm fa-fw mr-2 text-gray-400"></i>
+                                Refresh Data
+                            </a>
+                            <a class="dropdown-item" href="#" id="export-csv-dropdown">
+                                <i class="fas fa-download fa-sm fa-fw mr-2 text-gray-400"></i>
+                                Export to CSV
+                            </a>
+                        </div>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <div class="alert alert-info">
+                        <i class="fas fa-info-circle mr-1"></i>
+                        This page displays all running processes on the target system. Select a process and click "Analyze Selected Process" to view memory protection features.
+                    </div>
+
+                    <div id="process-data-container">
+                        {% if process_data %}
+                            {{ process_data|safe }}
+                        {% elif selected_target %}
+                            <div class="alert alert-warning">
+                                <i class="fas fa-exclamation-triangle mr-1"></i>
+                                No process data available. Click "Get Processes" to retrieve data from the target.
+                            </div>
+                        {% else %}
+                            <div class="alert alert-info">
+                                <i class="fas fa-info-circle mr-1"></i>
+                                Please select a target and click "Get Processes" to view running processes.
+                            </div>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Memory Protection Analysis Modal -->
+<div class="modal fade" id="memoryAnalysisModal" tabindex="-1" role="dialog" aria-labelledby="memoryAnalysisModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl" role="document">
+        <div class="modal-content">
+            <div class="modal-header" style="background-color: var(--primary-color); color: white;">
+                <h5 class="modal-title" id="memoryAnalysisModalLabel">Memory Protection Analysis</h5>
+                <button type="button" class="btn-close btn-close-white" data-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div id="memory-analysis-content">
+                    <div class="text-center py-5">
+                        <div class="spinner-border text-primary" role="status">
+                            <span class="sr-only">Loading...</span>
+                        </div>
+                        <p class="mt-3">Analyzing memory protection features...</p>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-warning" id="clear-cache-btn" style="background-color: var(--warning-color); border-color: var(--warning-color);">
+                    <i class="fas fa-trash-alt mr-1"></i> Clear Cached Data
+                </button>
+                <button type="button" class="btn btn-secondary" data-dismiss="modal" style="background-color: var(--secondary-color); border-color: var(--secondary-color);">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    $(document).ready(function() {
+        // Handle process selection for memory analysis
+        $(document).on('click', '.process-row', function() {
+            // Remove selection from all rows
+            $('.process-row').removeClass('table-primary');
+
+            // Add selection to clicked row with visual effect
+            $(this).addClass('table-primary');
+
+            // Enable analyze buttons
+            $('#analyze-selected-btn').prop('disabled', false);
+            $('#analyze-btn').prop('disabled', false);
+
+            // Scroll to ensure the selected row is visible
+            $('html, body').animate({
+                scrollTop: $(this).offset().top - 200
+            }, 200);
+        });
+
+        // Handle pagination links to prevent page reload
+        $(document).on('click', '.pagination .page-link', function(e) {
+            e.preventDefault();
+
+            // Get the target URL
+            const url = $(this).attr('href');
+            if (!url) return;
+
+            // Extract the page number from the URL
+            const pageMatch = url.match(/[?&]page=(\d+)/);
+            if (!pageMatch) return;
+
+            const page = pageMatch[1];
+            const targetId = $('#target-select').val();
+
+            // Show loading indicator
+            $('#process-data-container').html(`
+                <div class="text-center py-5">
+                    <div class="spinner-border text-primary" role="status">
+                        <span class="sr-only">Loading...</span>
+                    </div>
+                    <p class="mt-3">Loading page ${page}...</p>
+                </div>
+            `);
+
+            // Make AJAX request to get the new page
+            $.ajax({
+                url: '{% url "scanner:get_processes_data" %}',
+                type: 'GET',
+                data: {
+                    target_id: targetId,
+                    page: page
+                },
+                success: function(data) {
+                    if (data.html) {
+                        // Update the process data container
+                        $('#process-data-container').html(data.html);
+
+                        // Update the URL without reloading the page
+                        const newUrl = new URL(window.location.href);
+                        newUrl.searchParams.set('page', page);
+                        window.history.pushState({}, '', newUrl.toString());
+                    } else if (data.error) {
+                        $('#process-data-container').html(`
+                            <div class="alert alert-danger">
+                                <i class="fas fa-exclamation-circle mr-1"></i>
+                                ${data.error}
+                            </div>
+                        `);
+                    }
+                },
+                error: function(xhr) {
+                    let errorMessage = 'An error occurred while loading the page.';
+                    if (xhr.responseJSON && xhr.responseJSON.error) {
+                        errorMessage = xhr.responseJSON.error;
+                    }
+                    $('#process-data-container').html(`
+                        <div class="alert alert-danger">
+                            <i class="fas fa-exclamation-circle mr-1"></i>
+                            ${errorMessage}
+                        </div>
+                    `);
+                }
+            });
+        });
+
+        // Handle analyze button click (in the table)
+        $(document).on('click', '#analyze-btn', function() {
+            performMemoryAnalysis();
+        });
+
+        // Handle analyze button click (top button)
+        $('#analyze-selected-btn').click(function() {
+            performMemoryAnalysis();
+        });
+
+        // Export to CSV (both buttons)
+        $('#export-csv, #export-csv-dropdown').click(function(e) {
+            e.preventDefault();
+            exportTableToCSV('running_processes.csv');
+        });
+
+        // Auto-submit form when target changes
+        $('#target-select').change(function() {
+            // Only auto-submit if a target is already selected (not on page load)
+            if ($(this).data('initialized')) {
+                $('#target-form').submit();
+            } else {
+                $(this).data('initialized', true);
+            }
+        });
+
+        // Handle clear cache button click
+        $('#clear-cache-btn').click(function() {
+            const selectedRow = $('.process-row.table-primary');
+            if (selectedRow.length) {
+                const pid = selectedRow.find('.process-pid').text();
+                const targetId = $('#target-select').val();
+
+                // Clear the cache for this process
+                if (MemoryProtectionData.clearAnalysis(targetId, pid)) {
+                    // Show success message
+                    alert('Cached data cleared successfully. The next analysis will fetch fresh data.');
+
+                    // Close the modal
+                    $('#memoryAnalysisModal').modal('hide');
+                } else {
+                    alert('Failed to clear cached data.');
+                }
+            }
+        });
+    });
+
+    function performMemoryAnalysis() {
+        const selectedRow = $('.process-row.table-primary');
+        if (selectedRow.length) {
+            const pid = selectedRow.find('.process-pid').text();
+            const processName = selectedRow.find('.process-name span').text() || selectedRow.find('.process-name').text();
+            const targetId = $('#target-select').val();
+
+            // Show modal
+            $('#memoryAnalysisModalLabel').text(`Memory Protection Analysis: ${processName} (PID: ${pid})`);
+            $('#memoryAnalysisModal').modal('show');
+
+            // Show loading indicator with progress bar
+            $('#memory-analysis-content').html(`
+                <div class="text-center py-4">
+                    <h5 class="mb-3">Analyzing Process Security</h5>
+                    <div class="progress mb-3" style="height: 20px;">
+                        <div id="analysis-progress-bar" class="progress-bar progress-bar-striped progress-bar-animated"
+                             role="progressbar" style="width: 0%" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">0%</div>
+                    </div>
+                    <p id="analysis-status" class="mt-2">Initializing analysis...</p>
+                    <p class="text-muted small">This analysis runs on the agent PC and checks binary security features</p>
+                </div>
+            `);
+
+            // Check if we already have cached data for this process
+            if (MemoryProtectionData.hasAnalysisData(targetId, pid)) {
+                console.log(`Found cached memory protection data for target ${targetId}, PID ${pid}`);
+
+                // Show a message that we're loading from cache
+                $('#analysis-status').text('Loading from cache...');
+
+                // Get the cached data
+                const cachedData = MemoryProtectionData.loadAnalysis(targetId, pid);
+
+                // Show the cached data after a short delay to show the loading message
+                setTimeout(function() {
+                    $('#memory-analysis-content').html(cachedData);
+                }, 500);
+
+                return;
+            }
+
+            // No cached data, start the analysis
+            $.ajax({
+                url: '{% url "scanner:analyze_process" %}',
+                type: 'GET',
+                data: {
+                    target_id: targetId,
+                    pid: pid,
+                    start: true
+                },
+                success: function(data) {
+                    if (data.task_id) {
+                        // We have a task ID, start polling for progress
+                        updateAnalysisProgress(data.task_id, targetId);
+                    } else if (data.html) {
+                        // We got an immediate result
+                        $('#memory-analysis-content').html(data.html);
+
+                        // Save the result to localStorage
+                        MemoryProtectionData.saveAnalysis(targetId, pid, data.html);
+                    } else if (data.error) {
+                        showAnalysisError(data.error);
+                    }
+                },
+                error: function(xhr) {
+                    let errorMessage = 'An error occurred while starting the analysis.';
+                    if (xhr.responseJSON && xhr.responseJSON.error) {
+                        errorMessage = xhr.responseJSON.error;
+                    }
+                    showAnalysisError(errorMessage);
+                }
+            });
+        }
+    }
+
+    function updateAnalysisProgress(taskId, targetId) {
+        // Poll for progress updates
+        $.ajax({
+            url: '{% url "scanner:analyze_process" %}',
+            type: 'GET',
+            data: {
+                task_id: taskId,
+                target_id: targetId
+            },
+            success: function(data) {
+                if (data.complete) {
+                    // Analysis is complete, show results
+                    $('#memory-analysis-content').html(data.html);
+
+                    // Save the result to localStorage
+                    const selectedRow = $('.process-row.table-primary');
+                    if (selectedRow.length) {
+                        const pid = selectedRow.find('.process-pid').text();
+                        MemoryProtectionData.saveAnalysis(targetId, pid, data.html);
+                    }
+                } else if (data.error) {
+                    showAnalysisError(data.error);
+                } else {
+                    // Update progress bar and status
+                    const progress = data.progress || 0;
+                    const status = data.status || 'Processing...';
+
+                    $('#analysis-progress-bar').css('width', progress + '%').attr('aria-valuenow', progress).text(progress + '%');
+                    $('#analysis-status').text(status);
+
+                    // Continue polling if not complete
+                    setTimeout(function() {
+                        updateAnalysisProgress(taskId, targetId);
+                    }, 1000);
+                }
+            },
+            error: function(xhr) {
+                let errorMessage = 'An error occurred while checking analysis progress.';
+                if (xhr.responseJSON && xhr.responseJSON.error) {
+                    errorMessage = xhr.responseJSON.error;
+                }
+                showAnalysisError(errorMessage);
+            }
+        });
+    }
+
+    function showAnalysisError(errorMessage) {
+        $('#memory-analysis-content').html(`
+            <div class="alert alert-danger">
+                <i class="fas fa-exclamation-circle mr-1"></i>
+                ${errorMessage}
+            </div>
+            <div class="text-center mt-3">
+                <button class="btn btn-primary" onclick="performMemoryAnalysis()">
+                    <i class="fas fa-redo mr-1"></i> Retry Analysis
+                </button>
+            </div>
+        `);
+    }
+
+    function exportTableToCSV(filename) {
+        const csv = [];
+        const rows = document.querySelectorAll('#process-table tr');
+
+        if (rows.length === 0) {
+            alert('No data to export. Please load process data first.');
+            return;
+        }
+
+        for (let i = 0; i < rows.length; i++) {
+            const row = [], cols = rows[i].querySelectorAll('td, th');
+
+            for (let j = 0; j < cols.length; j++) {
+                // Get the text content and clean it up
+                let text = cols[j].textContent.trim();
+                // Remove any icons or extra whitespace
+                text = text.replace(/\s+/g, ' ').trim();
+                // Escape quotes and wrap in quotes
+                row.push('"' + text.replace(/"/g, '""') + '"');
+            }
+
+            csv.push(row.join(','));
+        }
+
+        // Download CSV file
+        downloadCSV(csv.join('\n'), filename);
+    }
+
+    function downloadCSV(csv, filename) {
+        const csvFile = new Blob([csv], {type: 'text/csv'});
+        const downloadLink = document.createElement('a');
+
+        // Create a download link
+        downloadLink.download = filename;
+        downloadLink.href = window.URL.createObjectURL(csvFile);
+        downloadLink.style.display = 'none';
+
+        // Add to document, click, and remove
+        document.body.appendChild(downloadLink);
+        downloadLink.click();
+        document.body.removeChild(downloadLink);
+    }
+</script>
+{% endblock %}
