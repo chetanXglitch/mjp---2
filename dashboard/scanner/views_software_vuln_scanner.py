@@ -12,6 +12,7 @@ from django.utils import timezone
 
 from .models import Target, InstalledSoftware, SoftwareVulnerabilityScan, SoftwareVulnerability
 from .software_vulnerability_scanner import create_software_vuln_scanner, get_software_vuln_scanner, SoftwareVulnerabilityScanner
+from .cvss_service import compute_cvss_summary
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -28,10 +29,12 @@ def software_vuln_scan_home(request):
     recent_scans = SoftwareVulnerabilityScan.objects.all().order_by('-start_time')[:10]
 
     # Get vulnerability statistics
-    total_vulnerabilities = SoftwareVulnerability.objects.count()
-    high_vulnerabilities = SoftwareVulnerability.objects.filter(severity__in=['critical', 'high']).count()
-    medium_vulnerabilities = SoftwareVulnerability.objects.filter(severity='medium').count()
-    low_vulnerabilities = SoftwareVulnerability.objects.filter(severity__in=['low', 'unknown']).count()
+    all_sw_vulns = SoftwareVulnerability.objects.all()
+    cvss_summary = compute_cvss_summary(all_sw_vulns)
+    total_vulnerabilities = cvss_summary['total']
+    high_vulnerabilities = cvss_summary['critical'] + cvss_summary['high']
+    medium_vulnerabilities = cvss_summary['medium']
+    low_vulnerabilities = cvss_summary['low'] + cvss_summary['unknown']
 
     context = {
         'page_title': 'Software Vulnerability Scanner',
@@ -40,7 +43,8 @@ def software_vuln_scan_home(request):
         'total_vulnerabilities': total_vulnerabilities,
         'high_vulnerabilities': high_vulnerabilities,
         'medium_vulnerabilities': medium_vulnerabilities,
-        'low_vulnerabilities': low_vulnerabilities
+        'low_vulnerabilities': low_vulnerabilities,
+        'cvss_summary': cvss_summary,
     }
 
     return render(request, 'scanner/software_vuln_scan_home.html', context)
@@ -167,14 +171,33 @@ def software_vuln_scan_status(request):
 
         return JsonResponse(response_data)
 
-    # If not found in state manager, return default status
-    return JsonResponse({
-        'running': False,
-        'progress': 0,
-        'status_message': 'Scan not found or completed',
-        'completed': False,
-        'failed': False
-    })
+    # If not found in state manager, fall back to persisted DB record so errors are never lost
+    try:
+        scan = SoftwareVulnerabilityScan.objects.get(id=scan_id)
+        return JsonResponse({
+            'running': scan.status == 'in_progress',
+            'progress': 100 if scan.status in ('completed', 'failed') else 0,
+            'status_message': (
+                f"Scan failed at stage '{scan.failure_stage or 'unknown'}': {scan.error_message}"
+                if scan.status == 'failed' and scan.error_message
+                else f"Scan {scan.status}"
+            ),
+            'completed': scan.status == 'completed',
+            'failed': scan.status == 'failed',
+            'error': scan.error_message or '',
+            'failure_stage': scan.failure_stage or '',
+            'warnings': scan.warnings,
+            'vulnerabilities_found': scan.total_vulnerabilities,
+            'scan_id': scan.id,
+        })
+    except SoftwareVulnerabilityScan.DoesNotExist:
+        return JsonResponse({
+            'running': False,
+            'progress': 0,
+            'status_message': 'Scan not found or completed',
+            'completed': False,
+            'failed': False
+        })
 
 @login_required
 def stop_software_vuln_scan(request, scan_id):
@@ -237,8 +260,9 @@ def software_vuln_scan_results(request, scan_id):
     # Get the scan
     scan = get_object_or_404(SoftwareVulnerabilityScan, id=scan_id)
 
-    # Get vulnerabilities
-    vulnerabilities = SoftwareVulnerability.objects.filter(scan=scan).order_by('-severity', '-cvss_score')
+    # Get vulnerabilities sorted by highest CVSS score first
+    vulnerabilities = SoftwareVulnerability.objects.filter(scan=scan).select_related('software').order_by('-cvss_score', 'title')
+    cvss_summary = compute_cvss_summary(vulnerabilities)
 
     # Group vulnerabilities by software and calculate severity counts
     software_vulnerabilities = {}
@@ -278,7 +302,14 @@ def software_vuln_scan_results(request, scan_id):
         'vulnerabilities': vulnerabilities,
         'software_vulnerabilities': software_vulnerabilities,
         'software_severity_counts': software_severity_counts,
-        'process_id': process_id
+        'cvss_summary': cvss_summary,
+        'process_id': process_id,
+        'verification_counts': {
+            'confirmed': scan.confirmed_vulnerabilities,
+            'potential': scan.potential_vulnerabilities,
+            'unverified': scan.unverified_vulnerabilities,
+        },
+        'scan_warnings': scan.warnings,
     }
 
     return render(request, 'scanner/software_vuln_scan_results.html', context)
@@ -298,180 +329,31 @@ def installed_software_list(request, target_id):
     # Get installed software
     software = InstalledSoftware.objects.filter(target=target).order_by('name')
 
-    # If no software found or refresh requested, try to fetch from agent
+    # If no software found or refresh requested, try to fetch from agent using unified framing helper
     fetching = False
     fetch_error = None
+    fetch_warnings = []
     if (not software.exists() or refresh) and target.is_active:
-        fetching = True
         try:
-            # Try to get installed software directly from the agent
-            # Instead of using get_os_info_section, we'll implement the core functionality here
-            from .models import ScanResult
-            from django.utils import timezone
-            import socket
-            import struct
-            import zlib
-
-            # Import constants from views
-            from .views import HEADER_FORMAT, MAGIC_HEADER, CMD_GET_OS_INFO_SECTION, HEADER_SIZE, FLAG_COMPRESSED
-
-            # Define timeout values
-            connection_timeout = 15
-            receive_timeout = 60
-            max_retries = 2
-
-            # Connection with retry logic
-            s = None
-            last_exception = None
-
-            for attempt in range(max_retries + 1):
-                try:
-                    logger.info(f"Connection attempt {attempt + 1} for {target.ip_address}")
-                    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                    s.settimeout(connection_timeout)
-                    s.connect((target.ip_address, 23033))
-                    break  # Connection successful, exit retry loop
-                except (socket.timeout, ConnectionRefusedError) as e:
-                    last_exception = e
-                    if s:
-                        s.close()
-                    if attempt < max_retries:
-                        logger.info(f"Retrying connection to {target.ip_address} ({attempt + 1}/{max_retries})")
-                        time.sleep(2)  # Wait 2 seconds before retrying
-                    else:
-                        # All retries failed
-                        raise last_exception
-
-            # Send the command with the section ID as payload
-            req_id = 1
-            payload = f"installed_software:{target.ip_address}".encode()
-            header = struct.pack(
-                HEADER_FORMAT,
-                MAGIC_HEADER,
-                0x01,  # version
-                0,     # flags
-                req_id,
-                CMD_GET_OS_INFO_SECTION,
-                len(payload),
-                0      # reserved
+            from .software_vulnerability_scanner import (
+                fetch_installed_software_from_agent,
+                save_installed_software,
             )
 
-            # Send header and payload
-            s.sendall(header + payload)
-
-            # Receive the response header
-            response_header = s.recv(HEADER_SIZE)
-            # Parse header to get flags and payload_len
-            _, _, flags, _, _, payload_len, _ = struct.unpack(HEADER_FORMAT, response_header)
-
-            # Check if the response is compressed
-            is_compressed = (flags & FLAG_COMPRESSED) != 0
-            if is_compressed:
-                logger.info(f"Response is compressed. Expecting {payload_len} bytes of compressed data.")
-
-            # Configure socket for better reliability
-            s.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
-
-            # Receive the response payload
-            s.settimeout(receive_timeout)
-            response_payload = b""
-            remaining = payload_len
-
-            try:
-                logger.info(f"Receiving {payload_len} bytes from {target.ip_address} for installed software")
-                chunk_size = 4096  # 4KB chunks
-
-                # Add progress tracking
-                total_received = 0
-                last_progress = 0
-
-                while remaining > 0:
-                    chunk = s.recv(min(chunk_size, remaining))
-                    if not chunk:
-                        logger.info(f"Connection closed with {remaining} bytes remaining")
-                        break
-                    response_payload += chunk
-                    total_received += len(chunk)
-                    remaining -= len(chunk)
-
-                    # Log progress at 25%, 50%, 75% and 100%
-                    progress = int((total_received / payload_len) * 100)
-                    if progress >= last_progress + 25:
-                        logger.info(f"Progress: {progress}% - Received {total_received} of {payload_len} bytes")
-                        last_progress = progress
-            except socket.timeout:
-                logger.error(f"Socket timeout while receiving data, got {len(response_payload)} of {payload_len} bytes")
-                # Continue with partial data if we have some
-                if not response_payload:
-                    raise
-            finally:
-                s.close()
-
-            # Decompress if needed and decode the response
-            if is_compressed:
-                try:
-                    logger.info(f"Decompressing {len(response_payload)} bytes of data")
-                    decompressed_payload = zlib.decompress(response_payload)
-                    logger.info(f"Decompressed to {len(decompressed_payload)} bytes")
-                    result_data = decompressed_payload.decode('utf-8', errors='ignore')
-                except zlib.error as e:
-                    logger.error(f"Error decompressing data: {e}")
-                    # Try to decode the compressed data as a fallback
-                    result_data = response_payload.decode('utf-8', errors='ignore')
+            sw_dicts, fetch_warnings, fetch_err = fetch_installed_software_from_agent(target)
+            if fetch_err:
+                fetch_error = fetch_err
+                logger.error("Error fetching installed software for target %s: %s", target.ip_address, fetch_err)
+            elif sw_dicts:
+                save_installed_software(target, sw_dicts)
+                logger.info("Saved %d installed software items for target %s", len(sw_dicts), target.ip_address)
             else:
-                result_data = response_payload.decode('utf-8', errors='ignore')
+                fetch_error = "Agent returned an empty software inventory."
 
-            # Store the result
-            ScanResult.objects.create(
-                target=target,
-                scan_type="Section: Installed Software",
-                result_data=result_data,
-                scan_time=timezone.now()
-            )
-
-            # Update the target's last scan time
-            target.last_scan = timezone.now()
-            target.save()
-
-            # Now parse the installed software data
-            scanner = SoftwareVulnerabilityScanner(target_id)
-
-            # Parse based on OS type
-            if "Windows" in result_data:
-                software_list = scanner._parse_windows_installed_software(result_data)
-            else:
-                software_list = scanner._parse_linux_installed_software(result_data)
-
-            logger.info(f"Parsed {len(software_list)} software items from scan result")
-
-            # Save software to database
-            for sw in software_list:
-                _, created = InstalledSoftware.objects.update_or_create(
-                    target=target,
-                    name=sw['name'],
-                    version=sw.get('version'),
-                    defaults={
-                        'vendor': sw.get('vendor'),
-                        'install_date': sw.get('install_date'),
-                        'install_location': sw.get('install_location'),
-                        'last_checked': timezone.now()
-                    }
-                )
-                if created:
-                    logger.info(f"Created new software: {sw['name']} {sw.get('version')}")
-
-            # Log success
-            logger.info(f"Successfully fetched installed software for target {target_id}")
-
-            # Refresh the software list
             software = InstalledSoftware.objects.filter(target=target).order_by('name')
-            logger.info(f"Found {software.count()} software items in database")
-
-            fetching = False
         except Exception as e:
-            # If there was an exception, set the fetch_error
             logger.error(f"Error in installed_software_list: {str(e)}", exc_info=True)
-            fetch_error = str(e)
+            fetch_error = f"{type(e).__name__}: {str(e)}"
             fetching = False
 
     # Get vulnerability counts
@@ -485,6 +367,7 @@ def installed_software_list(request, target_id):
         'vulnerable_software': vulnerable_software,
         'fetching': fetching,
         'fetch_error': fetch_error,
+        'fetch_warnings': fetch_warnings,
         'refresh': refresh
     }
 

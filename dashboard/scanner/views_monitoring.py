@@ -18,6 +18,7 @@ from .models import (
 )
 from .network_monitor import get_monitor
 from .vulnerability_scanner import get_scanner, create_scanner, remove_scanner
+from .cvss_service import compute_cvss_summary, sync_checkup_counts
 
 
 @login_required
@@ -203,12 +204,17 @@ def vulnerability_dashboard(request):
     # Get targets
     targets = Target.objects.filter(is_active=True).order_by('-last_scan')
 
+    # Real-time aggregate CVSS metrics across all findings
+    all_vulns = Vulnerability.objects.all()
+    cvss_summary = compute_cvss_summary(all_vulns)
+
     context = {
         'page_title': 'Vulnerability Management',
         'recent_checkups': recent_checkups,
         'vuln_counts': vuln_counts,
         'status_counts': status_counts,
         'targets': targets,
+        'cvss_summary': cvss_summary,
     }
 
     return render(request, 'scanner/vulnerability_dashboard.html', context)
@@ -274,14 +280,27 @@ def stop_vulnerability_scan(request):
 
 @login_required
 def vulnerability_scan_status(request, target_id):
-    """Get the status of a vulnerability scan."""
+    """Get the status of a vulnerability scan, falling back to latest DB checkup."""
     scanner = get_scanner(target_id)
 
     if scanner:
         status = scanner.get_status()
         return JsonResponse(status)
-    else:
-        return JsonResponse({'running': False, 'progress': 0, 'status_message': 'No active scan'})
+
+    latest = VulnerabilityCheckup.objects.filter(target_id=target_id).order_by('-timestamp').first()
+    if latest and latest.status == 'failed':
+        return JsonResponse({
+            'running': False,
+            'progress': 0,
+            'status_message': f"Last {latest.scan_type} scan failed at stage '{latest.failure_stage or 'unknown'}': {latest.error_message or 'Unknown error'}",
+            'failed': True,
+            'completed': False,
+            'error': latest.error_message or '',
+            'failure_stage': latest.failure_stage or '',
+            'checkup_id': latest.id,
+        })
+
+    return JsonResponse({'running': False, 'progress': 0, 'status_message': 'No active scan'})
 
 
 @login_required
@@ -289,13 +308,17 @@ def vulnerability_checkup_detail(request, checkup_id):
     """View details of a vulnerability checkup."""
     checkup = get_object_or_404(VulnerabilityCheckup, id=checkup_id)
 
-    # Get vulnerabilities for this checkup
-    vulnerabilities = Vulnerability.objects.filter(checkup=checkup).order_by('-severity', 'title')
+    # Get vulnerabilities for this checkup sorted by highest CVSS score first
+    vuln_qs = Vulnerability.objects.filter(checkup=checkup).order_by('-cvss_score', 'title')
+    cvss_summary = compute_cvss_summary(vuln_qs)
 
     context = {
         'page_title': f'Vulnerability Checkup: {checkup.target}',
         'checkup': checkup,
-        'vulnerabilities': vulnerabilities,
+        'vulnerabilities': vuln_qs,
+        'cvss_summary': cvss_summary,
+        'checkup_warnings': checkup.warnings,
+        'checkup_diagnostics': checkup.diagnostics,
     }
 
     return render(request, 'scanner/vulnerability_checkup_detail.html', context)
@@ -304,13 +327,22 @@ def vulnerability_checkup_detail(request, checkup_id):
 @login_required
 def vulnerabilities_list(request):
     """View for listing vulnerabilities."""
-    # Get filter parameters
+    # Get filter and sort parameters
     severity = request.GET.get('severity')
     status = request.GET.get('status')
     target_id = request.GET.get('target')
+    sort = request.GET.get('sort', '-cvss_score')
+
+    allowed_sorts = {
+        '-cvss_score': ('-cvss_score', '-discovered_at'),
+        'cvss_score': ('cvss_score', '-discovered_at'),
+        '-discovered_at': ('-discovered_at',),
+        'title': ('title',),
+    }
+    order_fields = allowed_sorts.get(sort, ('-cvss_score', '-discovered_at'))
 
     # Base queryset
-    vulnerabilities = Vulnerability.objects.order_by('-severity', '-discovered_at')
+    vulnerabilities = Vulnerability.objects.select_related('target').order_by(*order_fields)
 
     # Apply filters
     if severity:
@@ -321,6 +353,9 @@ def vulnerabilities_list(request):
 
     if target_id:
         vulnerabilities = vulnerabilities.filter(target_id=target_id)
+
+    # Live CVSS summary across the filtered set
+    cvss_summary = compute_cvss_summary(vulnerabilities)
 
     # Paginate results
     paginator = Paginator(vulnerabilities, 20)
@@ -334,10 +369,14 @@ def vulnerabilities_list(request):
         'page_title': 'Vulnerabilities',
         'page_obj': page_obj,
         'targets': targets,
+        'cvss_summary': cvss_summary,
+        'severity_choices': Vulnerability.SEVERITY_CHOICES,
+        'status_choices': Vulnerability.STATUS_CHOICES,
         'current_filters': {
-            'severity': severity,
-            'status': status,
-            'target': target_id,
+            'severity': severity or '',
+            'status': status or '',
+            'target': target_id or '',
+            'sort': sort,
         }
     }
 
@@ -357,7 +396,9 @@ def update_vulnerability_status(request, vuln_id):
         if new_status in dict(Vulnerability.STATUS_CHOICES).keys():
             # Update vulnerability
             vulnerability.status = new_status
-            vulnerability.save()
+            vulnerability.save(update_fields=['status', 'last_updated'])
+            if vulnerability.checkup_id:
+                sync_checkup_counts(vulnerability.checkup)
 
             messages.success(request, f'Vulnerability status updated to {new_status}.')
         else:

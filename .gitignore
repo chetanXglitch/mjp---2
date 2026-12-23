@@ -1,5 +1,9 @@
-venv/
+.venv/
+**/.venv/
 __pycache__/
-*.pyc
+*.py[cod]
+dashboard/db.sqlite3
+dashboard/logs/
 .env
-results/
+**/.env
+dashboard/staticfiles/

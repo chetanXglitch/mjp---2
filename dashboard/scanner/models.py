@@ -129,6 +129,31 @@ class VulnerabilityCheckup(models.Model):
     medium_vulnerabilities = models.IntegerField(default=0)
     low_vulnerabilities = models.IntegerField(default=0)
     scan_duration = models.DurationField(null=True, blank=True)
+    error_message = models.TextField(blank=True, null=True)
+    failure_stage = models.CharField(max_length=100, blank=True, null=True)
+    error_traceback = models.TextField(blank=True, null=True)
+    warnings_json = models.TextField(blank=True, null=True)
+    diagnostics_json = models.TextField(blank=True, null=True)
+
+    @property
+    def warnings(self):
+        if not self.warnings_json:
+            return []
+        try:
+            data = json.loads(self.warnings_json)
+            return data if isinstance(data, list) else []
+        except (ValueError, TypeError):
+            return []
+
+    @property
+    def diagnostics(self):
+        if not self.diagnostics_json:
+            return {}
+        try:
+            data = json.loads(self.diagnostics_json)
+            return data if isinstance(data, dict) else {}
+        except (ValueError, TypeError):
+            return {}
 
     def __str__(self):
         return f"Vulnerability Checkup for {self.target} at {self.timestamp}"
@@ -151,6 +176,12 @@ class Vulnerability(models.Model):
         ('false_positive', 'False Positive'),
     ]
 
+    VERIFICATION_CHOICES = [
+        ('confirmed', 'Confirmed'),
+        ('potential', 'Potential'),
+        ('unverified', 'Unverified'),
+    ]
+
     # Optional link to vulnerability checkup
     checkup = models.ForeignKey(VulnerabilityCheckup, on_delete=models.CASCADE, related_name='vulnerabilities', null=True, blank=True)
     # Optional link to port info (for port-based vulnerabilities)
@@ -159,13 +190,34 @@ class Vulnerability(models.Model):
     title = models.CharField(max_length=255)
     description = models.TextField()
     severity = models.CharField(max_length=10, choices=SEVERITY_CHOICES)
-    cve_id = models.CharField(max_length=20, blank=True, null=True)  # CVE identifier if available
+    cve_id = models.CharField(max_length=64, blank=True, null=True)  # CVE/advisory identifier if available
     affected_component = models.CharField(max_length=255)
     remediation_steps = models.TextField()
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='open')
+    verification_status = models.CharField(max_length=20, choices=VERIFICATION_CHOICES, default='confirmed')
+    evidence = models.TextField(blank=True, null=True)
     discovered_at = models.DateTimeField(auto_now_add=True)
     last_updated = models.DateTimeField(auto_now=True)
     cvss_score = models.FloatField(default=0.0, blank=True, null=True)  # CVSS score if available
+    cvss_vector = models.CharField(max_length=150, blank=True, null=True)
+    cvss_version = models.CharField(max_length=10, blank=True, null=True)
+    cvss_source = models.CharField(max_length=32, blank=True, null=True)
+    cvss_updated_at = models.DateTimeField(blank=True, null=True)
+
+    @property
+    def cvss_rating(self):
+        from .cvss_service import score_to_severity
+        return score_to_severity(self.cvss_score)
+
+    @property
+    def cvss_source_label(self):
+        from .cvss_service import get_cvss_source_label
+        return get_cvss_source_label(self.cvss_source)
+
+    @property
+    def cvss_badge_class(self):
+        from .cvss_service import get_cvss_badge_class
+        return get_cvss_badge_class(self.cvss_score)
 
     def __str__(self):
         return f"{self.title} ({self.severity}) on {self.target}"
@@ -224,6 +276,9 @@ class InstalledSoftware(models.Model):
     vendor = models.CharField(max_length=255, blank=True, null=True)
     install_date = models.DateField(blank=True, null=True)
     install_location = models.CharField(max_length=255, blank=True, null=True)
+    architecture = models.CharField(max_length=20, blank=True, null=True)
+    registry_source = models.CharField(max_length=255, blank=True, null=True)
+    uninstall_string = models.TextField(blank=True, null=True)
     is_vulnerable = models.BooleanField(default=False)
     last_checked = models.DateTimeField(blank=True, null=True)
 
@@ -255,6 +310,23 @@ class SoftwareVulnerabilityScan(models.Model):
     high_vulnerabilities = models.IntegerField(default=0)
     medium_vulnerabilities = models.IntegerField(default=0)
     low_vulnerabilities = models.IntegerField(default=0)
+    confirmed_vulnerabilities = models.IntegerField(default=0)
+    potential_vulnerabilities = models.IntegerField(default=0)
+    unverified_vulnerabilities = models.IntegerField(default=0)
+    error_message = models.TextField(blank=True, null=True)
+    failure_stage = models.CharField(max_length=100, blank=True, null=True)
+    error_traceback = models.TextField(blank=True, null=True)
+    warnings_json = models.TextField(blank=True, null=True)
+
+    @property
+    def warnings(self):
+        if not self.warnings_json:
+            return []
+        try:
+            data = json.loads(self.warnings_json)
+            return data if isinstance(data, list) else []
+        except (ValueError, TypeError):
+            return []
 
     def __str__(self):
         return f"Software vulnerability scan for {self.target} at {self.start_time}"
@@ -280,17 +352,46 @@ class SoftwareVulnerability(models.Model):
         ('false_positive', 'False Positive'),
     ]
 
+    VERIFICATION_CHOICES = [
+        ('confirmed', 'Confirmed'),
+        ('potential', 'Potential'),
+        ('unverified', 'Unverified'),
+    ]
+
     scan = models.ForeignKey(SoftwareVulnerabilityScan, on_delete=models.CASCADE, related_name='vulnerabilities')
     software = models.ForeignKey(InstalledSoftware, on_delete=models.CASCADE, related_name='vulnerabilities')
     title = models.CharField(max_length=255)
     description = models.TextField()
     severity = models.CharField(max_length=10, choices=SEVERITY_CHOICES)
-    cve_id = models.CharField(max_length=20, blank=True, null=True)
+    cve_id = models.CharField(max_length=64, blank=True, null=True)
     cvss_score = models.FloatField(default=0.0, blank=True, null=True)
-    affected_versions = models.CharField(max_length=255, blank=True, null=True)
+    cvss_vector = models.CharField(max_length=150, blank=True, null=True)
+    cvss_version = models.CharField(max_length=10, blank=True, null=True)
+    cvss_source = models.CharField(max_length=32, blank=True, null=True)
+    cvss_updated_at = models.DateTimeField(blank=True, null=True)
+    affected_versions = models.CharField(max_length=512, blank=True, null=True)
+    installed_version = models.CharField(max_length=100, blank=True, null=True)
+    verification_status = models.CharField(max_length=20, choices=VERIFICATION_CHOICES, default='potential')
+    match_reason = models.TextField(blank=True, null=True)
+    data_source = models.CharField(max_length=50, blank=True, null=True)
     remediation_steps = models.TextField(blank=True, null=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='open')
     discovered_at = models.DateTimeField(auto_now_add=True)
+
+    @property
+    def cvss_rating(self):
+        from .cvss_service import score_to_severity
+        return score_to_severity(self.cvss_score)
+
+    @property
+    def cvss_source_label(self):
+        from .cvss_service import get_cvss_source_label
+        return get_cvss_source_label(self.cvss_source)
+
+    @property
+    def cvss_badge_class(self):
+        from .cvss_service import get_cvss_badge_class
+        return get_cvss_badge_class(self.cvss_score)
 
     def __str__(self):
         return f"{self.cve_id or self.title} ({self.severity}) for {self.software.name}"

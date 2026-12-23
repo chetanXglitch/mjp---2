@@ -110,7 +110,7 @@ class AgentHTTPHandler(BaseHTTPRequestHandler):
                 return
             
             if path == '/network-info':
-                response_data = command_dispatcher(CMD_NETWORK_INFO)
+                response_data = command_dispatcher(CMD_FULL_NETWORK_INFO)
                 self.send_response_with_headers(200, 'text/html; charset=utf-8')
                 self.wfile.write(response_data)
                 return
@@ -202,14 +202,14 @@ class AgentHTTPHandler(BaseHTTPRequestHandler):
             print(f"[HTTP] Error handling POST request: {e}")
             self.send_error(500, f"Internal server error: {str(e)}")
 
-def start_http_server(host="0.0.0.0", port=23033):
-    """Start the HTTP server."""
+def start_http_server(host="0.0.0.0", port=DEFAULT_AGENT_HTTP_PORT):
+    """Start the HTTP server on a dedicated port (default 23034) so it does not conflict with TCP port 23033."""
     try:
         server = HTTPServer((host, port), AgentHTTPHandler)
         print(f"[HTTP] Server started on http://{host}:{port}")
         server.serve_forever()
     except Exception as e:
-        print(f"[HTTP] Error starting HTTP server: {e}")
+        print(f"[HTTP] Error starting HTTP server on {host}:{port}: {e}")
 
 if __name__ == "__main__":
     start_http_server()

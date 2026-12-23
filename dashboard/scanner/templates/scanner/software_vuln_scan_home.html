@@ -1,4 +1,5 @@
 {% extends 'scanner/base.html' %}
+{% load scanner_filters %}
 
 {% block title %}Software Vulnerability Scanner{% endblock %}
 
@@ -44,11 +45,40 @@
 {% endblock %}
 
 {% block content %}
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3"
+     data-cvss-root="true"
+     data-cvss-scope="software"
+     data-cvss-auto-refresh="true"
+     data-cvss-has-stale="{% if cvss_summary.unscored > 0 %}true{% else %}false{% endif %}"
+     data-cvss-live-poll="true">
+    <div class="d-flex align-items-center gap-2">
+        <a href="#" class="cvss-live-pill" data-cvss-live-toggle title="Toggle 30s real-time CVSS polling">
+            <span class="cvss-live-dot"></span>
+            <span class="cvss-live-label">LIVE</span>
+        </a>
+        <span class="small text-muted">
+            Avg CVSS: <span class="badge {{ cvss_summary.avg_badge_class }}" data-cvss-kpi="average_cvss" data-cvss-colorize="true">{{ cvss_summary.average_cvss_display }}</span>
+            &nbsp;|&nbsp; Peak CVSS: <span class="badge {{ cvss_summary.risk_badge_class }}" data-cvss-kpi="max_cvss" data-cvss-colorize="true">{{ cvss_summary.max_cvss_display }}</span>
+            &nbsp;|&nbsp; <span data-cvss-kpi="live_count">{{ cvss_summary.live_count }}</span> live
+        </span>
+        <span class="small text-muted" data-cvss-synced-at>{% if cvss_summary.last_updated %}Updated {{ cvss_summary.last_updated_display }}{% endif %}</span>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+        <span data-cvss-status-banner class="small d-none"></span>
+        <button type="button" class="btn btn-sm btn-outline-info cvss-calc-btn">
+            <i class="fas fa-calculator me-1"></i> CVSS Calc
+        </button>
+        <button type="button" class="btn btn-sm btn-info cvss-refresh-all-btn" data-cvss-scope="software">
+            <i class="fas fa-sync-alt me-1"></i> Refresh Live CVSS
+        </button>
+    </div>
+</div>
+
 <div class="row mb-4">
     <div class="col-md-3">
         <div class="card h-100">
             <div class="card-body text-center">
-                <div class="vuln-count text-danger">{{ high_vulnerabilities }}</div>
+                <div class="vuln-count text-danger" data-cvss-kpi="high_risk">{{ high_vulnerabilities }}</div>
                 <div class="vuln-label">High Risk</div>
             </div>
         </div>
@@ -56,7 +86,7 @@
     <div class="col-md-3">
         <div class="card h-100">
             <div class="card-body text-center">
-                <div class="vuln-count text-warning">{{ medium_vulnerabilities }}</div>
+                <div class="vuln-count text-warning" data-cvss-kpi="medium">{{ medium_vulnerabilities }}</div>
                 <div class="vuln-label">Medium Risk</div>
             </div>
         </div>
@@ -64,7 +94,7 @@
     <div class="col-md-3">
         <div class="card h-100">
             <div class="card-body text-center">
-                <div class="vuln-count text-info">{{ low_vulnerabilities }}</div>
+                <div class="vuln-count text-info" data-cvss-kpi="low">{{ low_vulnerabilities }}</div>
                 <div class="vuln-label">Low Risk</div>
             </div>
         </div>
@@ -72,7 +102,7 @@
     <div class="col-md-3">
         <div class="card h-100">
             <div class="card-body text-center">
-                <div class="vuln-count text-primary">{{ total_vulnerabilities }}</div>
+                <div class="vuln-count text-primary" data-cvss-kpi="total">{{ total_vulnerabilities }}</div>
                 <div class="vuln-label">Total Vulnerabilities</div>
             </div>
         </div>
@@ -161,7 +191,12 @@
                                     {% elif scan.status == 'completed' %}
                                     <span class="badge bg-success status-badge">Completed</span>
                                     {% elif scan.status == 'failed' %}
-                                    <span class="badge bg-danger status-badge">Failed</span>
+                                    <span class="badge bg-danger status-badge" {% if scan.error_message %}title="{{ scan.error_message }}"{% endif %}>Failed</span>
+                                    {% if scan.error_message %}
+                                    <div class="small text-danger mt-1" style="max-width: 220px; white-space: normal;">
+                                        {% if scan.failure_stage %}<strong>[{{ scan.failure_stage }}]</strong> {% endif %}{{ scan.error_message|truncatechars:100 }}
+                                    </div>
+                                    {% endif %}
                                     {% else %}
                                     <span class="badge bg-secondary status-badge">{{ scan.status|title }}</span>
                                     {% endif %}

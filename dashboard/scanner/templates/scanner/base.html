@@ -559,9 +559,62 @@
         .modal-dialog {
             min-width: 320px;
         }
-            transform: translateX(-50%);
-            font-size: 0.9rem;
-            opacity: 0.8;
+        /* Real-time CVSS UI indicators */
+        .cvss-live-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 0.72rem;
+            font-weight: 700;
+            letter-spacing: 0.6px;
+            padding: 4px 10px;
+            border-radius: 999px;
+            background: rgba(0, 208, 156, 0.14);
+            color: #00d09c;
+            border: 1px solid rgba(0, 208, 156, 0.35);
+            cursor: pointer;
+            text-decoration: none;
+        }
+        .cvss-live-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background-color: #00d09c;
+            animation: cvssPulse 1.8s infinite;
+        }
+        .cvss-live-pill.is-paused {
+            background: rgba(163, 174, 208, 0.12);
+            color: #a3aed0;
+            border-color: rgba(163, 174, 208, 0.3);
+        }
+        .cvss-live-pill.is-paused .cvss-live-dot {
+            background-color: #a3aed0;
+            animation: none;
+        }
+        @keyframes cvssPulse {
+            0% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.4; transform: scale(0.85); }
+            100% { opacity: 1; transform: scale(1); }
+        }
+        @keyframes cvssFlash {
+            0% { background-color: rgba(138, 86, 255, 0.35); }
+            100% { background-color: transparent; }
+        }
+        .cvss-flash {
+            animation: cvssFlash 1.1s ease-out;
+        }
+        .cvss-score-badge {
+            font-variant-numeric: tabular-nums;
+            font-weight: 700;
+            min-width: 2.8rem;
+            display: inline-block;
+            text-align: center;
+        }
+        .cvss-vector-code {
+            font-family: monospace;
+            font-size: 0.72rem;
+            color: var(--text-secondary);
+            word-break: break-all;
         }
     </style>
 </head>
@@ -908,6 +961,8 @@
     </script>
     <!-- Data Persistence -->
     <script src="{% static 'js/data-persistence.js' %}"></script>
+    <!-- Real-Time CVSS Scoring -->
+    <script src="{% static 'js/cvss-realtime.js' %}"></script>
 
     <style>
         /* Additional styles for command execution */
@@ -1120,6 +1175,128 @@
     </script>
 
     {% block extra_js %}{% endblock %}
+
+    {% if user.is_authenticated %}
+    <!-- Reusable Real-Time CVSS v3.1 Calculator Modal -->
+    <div class="modal fade" id="cvssCalcModal" tabindex="-1" aria-labelledby="cvssCalcModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <div>
+                        <h5 class="modal-title mb-0" id="cvssCalcModalLabel">
+                            <i class="fas fa-calculator me-2 text-primary"></i>Real-Time CVSS v3.1 Calculator
+                        </h5>
+                        <div class="small text-muted" id="cvssCalcTargetTitle">Interactive Base Score Assessment</div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-3 align-items-center mb-3 p-3 rounded" style="background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);">
+                        <div class="col-md-3 text-center">
+                            <div class="small text-muted mb-1">Base Score</div>
+                            <span id="cvssCalcScore" class="badge bg-danger fs-4">9.8</span>
+                            <div class="mt-1"><span id="cvssCalcSeverity" class="badge bg-danger">CRITICAL</span></div>
+                        </div>
+                        <div class="col-md-9">
+                            <label for="cvssCalcVector" class="form-label small text-muted mb-1">CVSS Vector String</label>
+                            <input type="text" id="cvssCalcVector" class="form-control form-control-sm bg-dark text-white border-secondary font-monospace" value="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H">
+                            <div class="d-flex gap-3 mt-2 small text-muted">
+                                <span>Impact Subscore: <strong class="text-white" id="cvssCalcImpact">5.9</strong></span>
+                                <span>Exploitability Subscore: <strong class="text-white" id="cvssCalcExploitability">3.9</strong></span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="cvssCalcCveInput" class="form-label small text-muted mb-1">Live CVE / OSV Advisory Lookup</label>
+                        <div class="input-group input-group-sm">
+                            <input type="text" id="cvssCalcCveInput" class="form-control bg-dark text-white border-secondary" placeholder="e.g. CVE-2021-34527 or GHSA-...">
+                            <button class="btn btn-info" type="button" id="cvssCalcLookupBtn">
+                                <i class="fas fa-sync me-1"></i>Fetch Live
+                            </button>
+                        </div>
+                        <div id="cvssCalcFeedback" class="small mt-2 d-none"></div>
+                    </div>
+
+                    <div class="row g-2 small">
+                        <div class="col-md-6">
+                            <div class="mb-2">
+                                <div class="text-muted mb-1">Attack Vector (AV)</div>
+                                <div class="btn-group btn-group-sm w-100">
+                                    <button type="button" class="btn btn-outline-secondary" data-metric="AV" data-value="N">Network</button>
+                                    <button type="button" class="btn btn-outline-secondary" data-metric="AV" data-value="A">Adjacent</button>
+                                    <button type="button" class="btn btn-outline-secondary" data-metric="AV" data-value="L">Local</button>
+                                    <button type="button" class="btn btn-outline-secondary" data-metric="AV" data-value="P">Physical</button>
+                                </div>
+                            </div>
+                            <div class="mb-2">
+                                <div class="text-muted mb-1">Attack Complexity (AC)</div>
+                                <div class="btn-group btn-group-sm w-100">
+                                    <button type="button" class="btn btn-outline-secondary" data-metric="AC" data-value="L">Low</button>
+                                    <button type="button" class="btn btn-outline-secondary" data-metric="AC" data-value="H">High</button>
+                                </div>
+                            </div>
+                            <div class="mb-2">
+                                <div class="text-muted mb-1">Privileges Required (PR)</div>
+                                <div class="btn-group btn-group-sm w-100">
+                                    <button type="button" class="btn btn-outline-secondary" data-metric="PR" data-value="N">None</button>
+                                    <button type="button" class="btn btn-outline-secondary" data-metric="PR" data-value="L">Low</button>
+                                    <button type="button" class="btn btn-outline-secondary" data-metric="PR" data-value="H">High</button>
+                                </div>
+                            </div>
+                            <div class="mb-2">
+                                <div class="text-muted mb-1">User Interaction (UI)</div>
+                                <div class="btn-group btn-group-sm w-100">
+                                    <button type="button" class="btn btn-outline-secondary" data-metric="UI" data-value="N">None</button>
+                                    <button type="button" class="btn btn-outline-secondary" data-metric="UI" data-value="R">Required</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="mb-2">
+                                <div class="text-muted mb-1">Scope (S)</div>
+                                <div class="btn-group btn-group-sm w-100">
+                                    <button type="button" class="btn btn-outline-secondary" data-metric="S" data-value="U">Unchanged</button>
+                                    <button type="button" class="btn btn-outline-secondary" data-metric="S" data-value="C">Changed</button>
+                                </div>
+                            </div>
+                            <div class="mb-2">
+                                <div class="text-muted mb-1">Confidentiality (C)</div>
+                                <div class="btn-group btn-group-sm w-100">
+                                    <button type="button" class="btn btn-outline-secondary" data-metric="C" data-value="N">None</button>
+                                    <button type="button" class="btn btn-outline-secondary" data-metric="C" data-value="L">Low</button>
+                                    <button type="button" class="btn btn-outline-secondary" data-metric="C" data-value="H">High</button>
+                                </div>
+                            </div>
+                            <div class="mb-2">
+                                <div class="text-muted mb-1">Integrity (I)</div>
+                                <div class="btn-group btn-group-sm w-100">
+                                    <button type="button" class="btn btn-outline-secondary" data-metric="I" data-value="N">None</button>
+                                    <button type="button" class="btn btn-outline-secondary" data-metric="I" data-value="L">Low</button>
+                                    <button type="button" class="btn btn-outline-secondary" data-metric="I" data-value="H">High</button>
+                                </div>
+                            </div>
+                            <div class="mb-2">
+                                <div class="text-muted mb-1">Availability (A)</div>
+                                <div class="btn-group btn-group-sm w-100">
+                                    <button type="button" class="btn btn-outline-secondary" data-metric="A" data-value="N">None</button>
+                                    <button type="button" class="btn btn-outline-secondary" data-metric="A" data-value="L">Low</button>
+                                    <button type="button" class="btn btn-outline-secondary" data-metric="A" data-value="H">High</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                    <button type="button" class="btn btn-primary d-none" id="cvssCalcSaveBtn">
+                        <i class="fas fa-save me-1"></i>Save Score to Vulnerability
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
 
     <!-- Upgrade Modal -->
     <div class="modal fade" id="upgradeModal" tabindex="-1" aria-labelledby="upgradeModalLabel" aria-hidden="true">

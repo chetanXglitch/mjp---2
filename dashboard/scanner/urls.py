@@ -3,6 +3,7 @@ from . import views
 from . import views_monitoring
 from . import urls_port_scanner
 from . import views_software_vuln_scanner
+from . import views_cvss
 
 app_name = 'scanner'
 
@@ -53,6 +54,12 @@ urlpatterns = [
     path('vulnerabilities/list/', views_monitoring.vulnerabilities_list, name='vulnerabilities_list'),
     path('vulnerabilities/<int:vuln_id>/update-status/', views_monitoring.update_vulnerability_status, name='update_vulnerability_status'),
     path('vulnerabilities/vanish/', views_monitoring.vanish_vulnerability_data, name='vanish_vulnerability_data'),
+
+    # Real-time CVSS scoring API
+    path('cvss/refresh/', views_cvss.cvss_refresh, name='cvss_refresh'),
+    path('cvss/live-lookup/', views_cvss.cvss_live_lookup, name='cvss_live_lookup'),
+    path('cvss/calculate/', views_cvss.cvss_calculate, name='cvss_calculate'),
+    path('cvss/summary/', views_cvss.cvss_summary, name='cvss_summary'),
 
     # Port Scanner
     path('', include(urls_port_scanner.urlpatterns)),

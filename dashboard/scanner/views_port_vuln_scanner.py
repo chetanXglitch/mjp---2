@@ -16,6 +16,7 @@ from django.db.models import Count
 
 from .models import Target, PortScanResult, PortInfo, Vulnerability
 from .port_vulnerability_scanner import create_port_vuln_scanner, get_port_vuln_scanner, remove_port_vuln_scanner
+from .cvss_service import compute_cvss_summary
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -174,22 +175,24 @@ def port_vuln_scan_results(request, scan_id):
     # Get the port scan result
     scan_result = get_object_or_404(PortScanResult, id=scan_id)
 
-    # Get vulnerabilities for this scan
-    vulnerabilities = Vulnerability.objects.filter(port_info__scan_result=scan_result)
+    # Get vulnerabilities for this scan sorted by CVSS score descending
+    vulnerabilities = Vulnerability.objects.filter(port_info__scan_result=scan_result).select_related('port_info').order_by('-cvss_score', 'title')
+    cvss_summary = compute_cvss_summary(vulnerabilities)
 
     # Group vulnerabilities by severity
     severity_counts = {
-        'critical': vulnerabilities.filter(severity='critical').count(),
-        'high': vulnerabilities.filter(severity='high').count(),
-        'medium': vulnerabilities.filter(severity='medium').count(),
-        'low': vulnerabilities.filter(severity='low').count(),
-        'unknown': vulnerabilities.filter(severity='unknown').count()
+        'critical': cvss_summary['critical'],
+        'high': cvss_summary['high'],
+        'medium': cvss_summary['medium'],
+        'low': cvss_summary['low'],
+        'unknown': cvss_summary['unknown'],
     }
 
     context = {
         'scan_result': scan_result,
         'vulnerabilities': vulnerabilities,
         'severity_counts': severity_counts,
+        'cvss_summary': cvss_summary,
         'page_title': f'Vulnerability Scan Results - {scan_result.target.ip_address}',
         'active_tab': 'port_scanner'
     }

@@ -5,7 +5,14 @@ import platform
 import json
 import os
 import subprocess
-import wmi
+import time
+try:
+    import wmi
+except Exception as _wmi_import_err:
+    wmi = None
+    _wmi_init_error = str(_wmi_import_err)
+else:
+    _wmi_init_error = None
 import html
 from datetime import datetime
 import concurrent.futures
@@ -545,7 +552,11 @@ def format_error_message(error_text):
 
     return f'<div class="error-message alert alert-danger">{html.escape(str(error_text))}</div>'
 
-c = wmi.WMI()
+try:
+    c = wmi.WMI() if wmi is not None else None
+except Exception as _wmi_conn_err:
+    c = None
+    _wmi_init_error = str(_wmi_conn_err)
 
 def run_powershell_command(command, timeout=30):
     """
@@ -9223,12 +9234,57 @@ class NetworkInfo:
         else:
             return text_output.encode()
 
+    
+    
+
     def dns_cache(self):
         try:
-            output = subprocess.check_output(["ipconfig", "/displaydns"], text=True)
-            return output.encode()
-        except subprocess.CalledProcessError as e:
-            return f"Error retrieving DNS cache: {str(e)}".encode()
+            import os
+            import subprocess
+
+            result = subprocess.run(
+                ["ipconfig.exe", "/displaydns"],
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False
+            )
+
+            print(f"[DNS DEBUG] PID={os.getpid()}")
+            print(f"[DNS DEBUG] Return code={result.returncode}")
+            print(f"[DNS DEBUG] STDOUT={result.stdout[:500]!r}")
+            print(f"[DNS DEBUG] STDERR={result.stderr[:500]!r}")
+
+            if result.returncode == 0:
+                return result.stdout.encode("utf-8", errors="replace")
+
+            error = (
+                result.stderr.strip()
+                or result.stdout.strip()
+                or f"Command failed with exit code {result.returncode}"
+            )
+
+            print(f"[DNS ERROR] {error}")
+            return f"Error retrieving DNS cache: {error}".encode(
+                "utf-8", errors="replace"
+            )
+
+        except subprocess.TimeoutExpired:
+            message = "Error retrieving DNS cache: Command timed out."
+            print(f"[DNS ERROR] {message}")
+            return message.encode("utf-8")
+
+        except OSError as e:
+            message = f"Error retrieving DNS cache: {e}"
+            print(f"[DNS ERROR] {message}")
+            return message.encode("utf-8", errors="replace")
+
+        except Exception as e:
+            message = f"Error retrieving DNS cache: {type(e).__name__}: {e}"
+            print(f"[DNS ERROR] {message}")
+            return message.encode("utf-8", errors="replace")
+
+
 
     def windows_network_profile(self):
         table = "Network Configuration:\n"
@@ -9658,6 +9714,10 @@ def command_dispatcher(cmd_code, **kwargs):
     elif cmd_code == CMD_GET_RUNNING_PROCESSES or cmd_code == 37:  # Handle both 0x25 and 37 (decimal)
         return os_info.get_running_processes()
 
+    elif cmd_code == CMD_GET_INSTALLED_SOFTWARE_JSON:
+        from proto.agent.software_inventory import collect_installed_software_json
+        return collect_installed_software_json()
+
     # Network Info command codes
     elif cmd_code == CMD_ARP_SCAN:
         return net_info.arp_scan()
@@ -9740,32 +9800,33 @@ def command_dispatcher(cmd_code, **kwargs):
 
     # Vulnerability Scanning
     elif cmd_code == CMD_VULNERABILITY_SCAN:
+        import traceback as _tb
+        scan_type = "standard"
         try:
-            # Parse the scan type from the payload
-            scan_type = "standard"  # Default scan type
             if ip_to_scan:
-                scan_type = ip_to_scan.lower()
+                scan_type = ip_to_scan.strip().lower()
 
-            # Validate scan type
             if scan_type not in ["quick", "standard", "deep"]:
-                scan_type = "standard"  # Default to standard if invalid
+                raise ValueError(f"Unsupported scan type '{scan_type}'. Must be one of: quick, standard, deep.")
 
             print(f"[+] Starting vulnerability scan (type: {scan_type})")
 
-            # Import the vulnerability scanner module
             from proto.agent.vulnerability_scanner import run_vulnerability_scan
-
-            # Run the vulnerability scan
             results = run_vulnerability_scan(scan_type)
 
-            print(f"[+] Vulnerability scan completed")
-
-            # Return the results as JSON
-            return results.encode()
+            print(f"[+] Vulnerability scan completed (type: {scan_type}, {len(results)} bytes)")
+            return results.encode("utf-8")
         except Exception as e:
-            error_msg = f"Error during vulnerability scan: {str(e)}"
-            print(f"[!] {error_msg}")
-            return error_msg.encode()
+            tb_text = _tb.format_exc()
+            print(f"[!] Error during vulnerability scan ({scan_type}): {e}\n{tb_text}")
+            return json.dumps({
+                "status": "failed",
+                "scan_type": scan_type,
+                "stage": "command_dispatcher",
+                "error": f"{type(e).__name__}: {e}",
+                "traceback": tb_text,
+                "vulnerabilities": [],
+            }, indent=2).encode("utf-8")
 
     # Section-based OS info
     elif cmd_code == CMD_GET_OS_INFO_SECTION:
@@ -9783,6 +9844,9 @@ def command_dispatcher(cmd_code, **kwargs):
             "user_folders": lambda: os_info.list_user_folders(),
             "file_version": lambda: os_info.get_file_version(),
             "installed_software": lambda: os_info.get_installed_products(),
+            "installed_software_json": lambda: __import__(
+                "proto.agent.software_inventory", fromlist=["collect_installed_software_json"]
+            ).collect_installed_software_json(),
             "installed_hotfixes": lambda: os_info.get_installed_hotfixes(),
             "windows_updates": lambda: os_info.get_ms_updates(),
             "amsi_providers": lambda: os_info.get_amsi_providers(),
@@ -9811,6 +9875,10 @@ def command_dispatcher(cmd_code, **kwargs):
         # Get the section data
         try:
             section_data = section_map[section_name]()
+
+            # Return structured JSON section verbatim without HTML wrapping
+            if section_name == "installed_software_json":
+                return section_data if isinstance(section_data, bytes) else str(section_data).encode("utf-8")
 
             # Check if the result is already HTML
             if isinstance(section_data, bytes):

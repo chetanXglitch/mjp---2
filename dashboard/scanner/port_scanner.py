@@ -18,6 +18,7 @@ import importlib.util
 import subprocess
 import shutil
 from datetime import datetime, timedelta
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from django.utils import timezone
 from django.conf import settings
 from .models import Target, PortScanResult, PortInfo
@@ -25,12 +26,44 @@ from .models import Target, PortScanResult, PortInfo
 # Configure logging
 logger = logging.getLogger(__name__)
 
+
+def find_nmap_binary():
+    """
+    Locate the nmap executable across explicit config, PATH, and standard Windows install paths.
+    """
+    candidates = [
+        getattr(settings, 'NMAP_PATH', '') or os.environ.get('NMAP_PATH', ''),
+        shutil.which('nmap') or '',
+        r'C:\Program Files (x86)\Nmap\nmap.exe',
+        r'C:\Program Files\Nmap\nmap.exe',
+    ]
+    for candidate in candidates:
+        if candidate and os.path.isfile(candidate):
+            return candidate
+    return None
+
+
+def verify_nmap_binary(nmap_path=None):
+    """Return (is_working, resolved_path, version_text)."""
+    path = nmap_path or find_nmap_binary()
+    if not path:
+        return False, None, None
+    try:
+        res = subprocess.run([path, '--version'], capture_output=True, text=True, timeout=5)
+        if res.returncode == 0 and 'Nmap version' in (res.stdout or ''):
+            first_line = res.stdout.strip().splitlines()[0]
+            return True, path, first_line
+        return False, path, (res.stderr or res.stdout or '').strip()[:200]
+    except Exception as exc:
+        return False, path, str(exc)
+
+
 # Check if nmap binary is available
-NMAP_PATH = shutil.which('nmap')
+NMAP_PATH = find_nmap_binary()
 if NMAP_PATH:
     logger.info(f"nmap binary found at {NMAP_PATH}")
 else:
-    logger.warning("nmap binary not found, will attempt to use python-nmap or fall back to custom implementation")
+    logger.warning("nmap binary not found in PATH or standard directories; port scanner will use built-in scanner")
 
 # Common service definitions
 COMMON_PORTS = {
@@ -428,11 +461,19 @@ class PortScanner:
         self.ports_scanned = 0
 
         try:
-            # Import nmap library
+            # Import nmap library and point it at the detected binary directory
             import nmap
 
-            # Initialize nmap scanner
-            nm = nmap.PortScanner()
+            nmap_ok, nmap_path, nmap_ver = verify_nmap_binary()
+            if not nmap_ok or not nmap_path:
+                raise FileNotFoundError(
+                    "nmap executable not found or not working. Install Nmap (https://nmap.org/download.html) "
+                    "or set NMAP_PATH in dashboard/.env."
+                )
+
+            nmap_dir = os.path.dirname(nmap_path)
+            nm = nmap.PortScanner(nmap_search_path=(nmap_path, nmap_dir, 'nmap'))
+            logger.info("Using nmap binary %s (%s)", nmap_path, nmap_ver)
 
             # Determine scan arguments based on scan type
             if self.custom_nmap_args and self.scan_type == 'custom':
@@ -540,7 +581,24 @@ class PortScanner:
             monitor_thread.start()
 
             # Run the scan without callback (python-nmap doesn't support callbacks)
-            nm.scan(self.target.ip_address, port_range_str, arguments=full_args)
+            # Retry without -O / OS detection if running without Administrator/root privileges
+            try:
+                nm.scan(self.target.ip_address, port_range_str, arguments=full_args)
+            except nmap.PortScannerError as scan_err:
+                err_txt = str(scan_err).lower()
+                if ('-o' in full_args.lower() or '-a' in full_args.lower()) and (
+                    'root' in err_txt or 'privilege' in err_txt or 'npcap' in err_txt or 'winpcap' in err_txt
+                ):
+                    fallback_args = re.sub(r'(?:^|\s)-[OA](?=\s|$)', ' ', full_args).strip()
+                    logger.warning(
+                        "Nmap privileged option failed (%s); retrying unprivileged with args: %s",
+                        scan_err,
+                        fallback_args,
+                    )
+                    self.status_message = "Retrying nmap scan without privileged OS detection..."
+                    nm.scan(self.target.ip_address, port_range_str, arguments=fallback_args)
+                else:
+                    raise
 
             # Clean up the output file
             try:
@@ -677,57 +735,68 @@ class PortScanner:
             'total_ports': total_ports
         })
 
-        # Scan ports
-        for i, port in enumerate(ports_to_scan):
+        # Scan ports concurrently to avoid multi-minute sequential stalls
+        connect_timeout = 0.4 if total_ports > 200 else 0.8
+        workers = min(64, max(1, total_ports))
+        scanned_count = 0
+        open_found = []
+
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            future_map = {executor.submit(self._check_port, port, connect_timeout): port for port in ports_to_scan}
+            for future in as_completed(future_map):
+                if not self.running:
+                    break
+                port = future_map[future]
+                scanned_count += 1
+                try:
+                    is_open = future.result()
+                except Exception:
+                    is_open = False
+
+                if is_open:
+                    open_found.append(port)
+
+                if scanned_count % 25 == 0 or scanned_count == total_ports:
+                    self.ports_scanned = scanned_count
+                    self.progress = 15 + int((scanned_count / max(1, total_ports)) * 70)
+                    self.status_message = f"Scanned {scanned_count}/{total_ports} ports ({len(open_found)} open)..."
+                    state_manager.update_process_data(process_id, {
+                        'progress': self.progress,
+                        'status_message': self.status_message,
+                        'ports_scanned': scanned_count,
+                        'total_ports': total_ports,
+                    })
+
+        for port in sorted(open_found):
             if not self.running:
                 break
+            service_info = self._detect_service(port)
+            self.open_ports[port] = service_info
+            PortInfo.objects.create(
+                scan_result=self.scan_result,
+                port_number=port,
+                service_name=service_info.get('service', 'unknown'),
+                service_version=service_info.get('version', ''),
+                banner=service_info.get('banner', ''),
+                is_open=True,
+            )
 
-            # Update progress periodically
-            if i % 20 == 0 or total_ports < 50:
-                self.ports_scanned = i
-                progress_pct = int((i / total_ports) * 70)
-                self.progress = 15 + progress_pct
-                self.status_message = f"Scanning port {port} ({i+1}/{total_ports})..."
-
-                # Update state manager with progress
-                state_manager.update_process_data(process_id, {
-                    'progress': self.progress,
-                    'status_message': self.status_message,
-                    'ports_scanned': i + 1,
-                    'total_ports': total_ports
-                })
-
-            # Check if port is open
-            is_open = self._check_port(port)
-
-            if is_open:
-                # Detect service
-                service_info = self._detect_service(port)
-
-                # Store port information
-                self.open_ports[port] = service_info
-
-                # Save port info to database
-                PortInfo.objects.create(
-                    scan_result=self.scan_result,
-                    port_number=port,
-                    service_name=service_info.get('service', 'unknown'),
-                    service_version=service_info.get('version', ''),
-                    banner=service_info.get('banner', ''),
-                    is_open=True
-                )
-
-    def _check_port(self, port):
+    def _check_port(self, port, timeout=0.5):
         """Check if a port is open."""
+        sock = None
         try:
-            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            s.settimeout(1.0)  # Adjust timeout based on scan type
-            result = s.connect_ex((self.target.ip_address, port))
-            s.close()
-
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            sock.settimeout(timeout)
+            result = sock.connect_ex((self.target.ip_address, port))
             return result == 0
-        except:
+        except OSError:
             return False
+        finally:
+            if sock is not None:
+                try:
+                    sock.close()
+                except OSError:
+                    pass
 
     def _detect_service(self, port):
         """Detect service running on an open port."""

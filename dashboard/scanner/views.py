@@ -300,10 +300,9 @@ def get_os_info_section(request, target_id, section_id):
         # Send header and payload
         s.sendall(header + payload)
 
-        # Receive the response header
-        response_header = s.recv(HEADER_SIZE)
-        # Parse header to get flags and payload_len
-        _, _, flags, _, _, payload_len, _ = struct.unpack(HEADER_FORMAT, response_header)
+        # Receive and validate the full response header
+        response_header = recv_exact(s, HEADER_SIZE, chunk_size=HEADER_SIZE)
+        _, _, flags, _, _, payload_len, _ = unpack_header(response_header)
 
         # Check if the response is compressed
         is_compressed = (flags & FLAG_COMPRESSED) != 0
@@ -382,41 +381,21 @@ def get_os_info_section(request, target_id, section_id):
         # Special handling for installed software section
         if section_id == 'installed_software':
             try:
-                # Import the software vulnerability scanner
-                from .software_vulnerability_scanner import SoftwareVulnerabilityScanner
-                from .models import InstalledSoftware
+                from .software_vulnerability_scanner import (
+                    SoftwareVulnerabilityScanner,
+                    save_installed_software,
+                )
 
-                # Create a scanner instance
                 scanner = SoftwareVulnerabilityScanner(target.id)
-
-                # Parse the installed software
-                if "Windows" in result_data:
-                    software_list = scanner._parse_windows_installed_software(result_data)
-                else:
+                if "dpkg" in result_data or "rpm" in result_data:
                     software_list = scanner._parse_linux_installed_software(result_data)
+                else:
+                    software_list = scanner._parse_windows_installed_software(result_data)
 
-                # Log the number of software items found
-                print(f"Found {len(software_list)} software items for target {target.id}")
-
-                # Save each software item
-                for sw in software_list:
-                    _, created = InstalledSoftware.objects.update_or_create(
-                        target=target,
-                        name=sw['name'],
-                        version=sw.get('version'),
-                        defaults={
-                            'vendor': sw.get('vendor'),
-                            'install_date': sw.get('install_date'),
-                            'install_location': sw.get('install_location'),
-                            'last_checked': timezone.now()
-                        }
-                    )
-                    if created:
-                        print(f"Created new software: {sw['name']} {sw.get('version')}")
+                saved_items = save_installed_software(target, software_list)
+                logger.info("Parsed and saved %d installed software items for target %s", len(saved_items), target.id)
             except Exception as e:
-                print(f"Error parsing installed software: {str(e)}")
-                import traceback
-                print(traceback.format_exc())
+                logger.exception("Error parsing installed software for target %s: %s", target.id, e)
 
         # Don't show a success message for every section retrieval
         # This prevents cluttering the UI with too many notifications
@@ -578,10 +557,9 @@ def processes(request):
             header = build_request_header(0x01, req_id, CMD_GET_RUNNING_PROCESSES, len(payload_bytes))
             s.sendall(header + payload_bytes)
 
-            # Receive the response header
-            response_header = s.recv(HEADER_SIZE)
-            # Parse header to get flags and payload_len
-            _, _, flags, _, _, payload_len, _ = struct.unpack(HEADER_FORMAT, response_header)
+            # Receive and validate the full response header
+            response_header = recv_exact(s, HEADER_SIZE, chunk_size=HEADER_SIZE)
+            _, _, flags, _, _, payload_len, _ = unpack_header(response_header)
 
             # Check if the response is compressed
             is_compressed = (flags & FLAG_COMPRESSED) != 0
@@ -661,10 +639,9 @@ def get_processes_data(request):
         header = build_request_header(0x01, req_id, CMD_GET_RUNNING_PROCESSES, len(payload_bytes))
         s.sendall(header + payload_bytes)
 
-        # Receive the response header
-        response_header = s.recv(HEADER_SIZE)
-        # Parse header to get flags and payload_len
-        _, _, flags, _, _, payload_len, _ = struct.unpack(HEADER_FORMAT, response_header)
+        # Receive and validate the full response header
+        response_header = recv_exact(s, HEADER_SIZE, chunk_size=HEADER_SIZE)
+        _, _, flags, _, _, payload_len, _ = unpack_header(response_header)
 
         # Check if the response is compressed
         is_compressed = (flags & FLAG_COMPRESSED) != 0
@@ -856,10 +833,9 @@ def perform_process_analysis(task_id, target, pid):
             analyze_process.active_tasks[task_id]['status'] = 'Agent is analyzing process security...'
             analyze_process.active_tasks[task_id]['progress'] = 30
 
-            # Receive the response header
-            response_header = s.recv(HEADER_SIZE)
-            # Parse header to get flags and payload_len
-            _, _, flags, _, _, payload_len, _ = struct.unpack(HEADER_FORMAT, response_header)
+            # Receive and validate the full response header
+            response_header = recv_exact(s, HEADER_SIZE, chunk_size=HEADER_SIZE)
+            _, _, flags, _, _, payload_len, _ = unpack_header(response_header)
 
             # Check if the response is compressed
             is_compressed = (flags & FLAG_COMPRESSED) != 0
@@ -1082,10 +1058,9 @@ def send_command(request, target_id, command_code):
         header = build_request_header(0x01, req_id, command_code, 0)
         s.sendall(header)
 
-        # Receive the response header
-        response_header = s.recv(HEADER_SIZE)
-        # Parse header to get flags and payload_len
-        _, _, flags, _, _, payload_len, _ = struct.unpack(HEADER_FORMAT, response_header)
+        # Receive and validate the full response header
+        response_header = recv_exact(s, HEADER_SIZE, chunk_size=HEADER_SIZE)
+        _, _, flags, _, _, payload_len, _ = unpack_header(response_header)
 
         # Check if the response is compressed
         is_compressed = (flags & FLAG_COMPRESSED) != 0
@@ -1331,12 +1306,10 @@ def get_full_os_report(request, target_id):
         # Send header
         s.sendall(header)
 
-        # Receive the response header
+        # Receive and validate the full response header
         s.settimeout(receive_timeout)  # Longer timeout for receiving data
-        response_header = s.recv(HEADER_SIZE)
-
-        # Parse header to get flags and payload_len
-        _, _, flags, _, _, payload_len, _ = struct.unpack(HEADER_FORMAT, response_header)
+        response_header = recv_exact(s, HEADER_SIZE, chunk_size=HEADER_SIZE)
+        _, _, flags, _, _, payload_len, _ = unpack_header(response_header)
 
         # Check if the response is compressed
         is_compressed = (flags & FLAG_COMPRESSED) != 0

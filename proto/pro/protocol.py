@@ -1,4 +1,7 @@
+import os
+import socket
 import struct
+import time
 
 MAGIC_HEADER = b'ZAMBOT'  # 6 bytes magic header
 HEADER_FORMAT = ">6s B B I B I H"
@@ -7,14 +10,19 @@ HEADER_FORMAT = ">6s B B I B I H"
 # B      - version
 # B      - flags
 # I      - request ID (4 bytes)
-# B      - command code
+# B      - command code / status code (in response)
 # I      - payload length
 # H      - reserved (2 bytes)
 
-HEADER_SIZE = struct.calcsize(HEADER_FORMAT)
+HEADER_SIZE = struct.calcsize(HEADER_FORMAT)  # 19 bytes
+PROTOCOL_VERSION = 0x01
+DEFAULT_AGENT_PORT = int(os.environ.get("ZAMBOT_AGENT_PORT", "23033"))
+DEFAULT_AGENT_HTTP_PORT = int(os.environ.get("ZAMBOT_AGENT_HTTP_PORT", "23034"))
+MAX_PAYLOAD_SIZE = 100 * 1024 * 1024  # 100 MB safety cap against malformed headers
 
 # Flag bits
-FLAG_COMPRESSED = 0x01  # Response payload is compressed with zlib
+FLAG_COMPRESSED = 0x01  # Payload is compressed with zlib
+FLAG_ERROR = 0x02       # Response payload contains structured error details
 
 # Basic command codes
 CMD_OS_INFO = 0x01
@@ -49,6 +57,7 @@ CMD_GET_UAC_POLICIES = 0x22
 CMD_GET_AUDIT_POLICY = 0x23
 CMD_GET_FIREWALL_RULES = 0x24
 CMD_GET_RUNNING_PROCESSES = 0x25
+CMD_GET_INSTALLED_SOFTWARE_JSON = 0x26  # Structured JSON software inventory
 
 # Network Info command codes
 CMD_ARP_SCAN = 0x30
@@ -66,3 +75,109 @@ CMD_ANALYZE_PROCESS_MEMORY = 0x40
 
 # Vulnerability Scanning
 CMD_VULNERABILITY_SCAN = 0x50
+
+# Commands that return JSON payloads (used for structured error responses)
+JSON_COMMANDS = {
+    CMD_VULNERABILITY_SCAN,
+    CMD_PORT_SCAN,
+    CMD_GET_INSTALLED_SOFTWARE_JSON,
+}
+
+# Commands considered complex / potentially long-running
+COMPLEX_COMMANDS = {
+    CMD_SYSTEM_DIAG,
+    CMD_FULL_OS_INFO,
+    CMD_FULL_NETWORK_INFO,
+    CMD_GET_OS_INFO_SECTION,
+    CMD_GET_RUNNING_PROCESSES,
+    CMD_ANALYZE_PROCESS_MEMORY,
+    CMD_PORT_SCAN,
+    CMD_VULNERABILITY_SCAN,
+    CMD_GET_INSTALLED_SOFTWARE_JSON,
+}
+
+CMD_NAMES = {
+    value: name
+    for name, value in list(globals().items())
+    if name.startswith("CMD_") and isinstance(value, int)
+}
+
+
+class ProtocolError(Exception):
+    """Raised when a ZAMBOT protocol frame is invalid, truncated, or exceeds limits."""
+
+
+def get_cmd_name(cmd_code):
+    """Return human-readable command constant name for a numeric command code."""
+    return CMD_NAMES.get(cmd_code, f"UNKNOWN_CMD_0x{cmd_code:02X}")
+
+
+def pack_header(version, flags, req_id, code, payload_len, reserved=0):
+    """Pack a ZAMBOT protocol header."""
+    if payload_len < 0 or payload_len > MAX_PAYLOAD_SIZE:
+        raise ProtocolError(f"Invalid payload length: {payload_len} bytes (max {MAX_PAYLOAD_SIZE})")
+    return struct.pack(
+        HEADER_FORMAT,
+        MAGIC_HEADER,
+        version & 0xFF,
+        flags & 0xFF,
+        req_id & 0xFFFFFFFF,
+        code & 0xFF,
+        payload_len,
+        reserved & 0xFFFF,
+    )
+
+
+def unpack_header(header_bytes):
+    """Unpack and validate a ZAMBOT protocol header."""
+    if len(header_bytes) != HEADER_SIZE:
+        raise ProtocolError(
+            f"Incomplete protocol header: received {len(header_bytes)} of {HEADER_SIZE} bytes"
+        )
+    magic, version, flags, req_id, code, payload_len, reserved = struct.unpack(
+        HEADER_FORMAT, header_bytes
+    )
+    if magic != MAGIC_HEADER:
+        raise ProtocolError(
+            f"Invalid magic header: expected {MAGIC_HEADER!r}, got {magic!r}"
+        )
+    if payload_len > MAX_PAYLOAD_SIZE:
+        raise ProtocolError(
+            f"Payload length {payload_len} exceeds safety limit of {MAX_PAYLOAD_SIZE} bytes"
+        )
+    return magic, version, flags, req_id, code, payload_len, reserved
+
+
+def recv_exact(sock, num_bytes, deadline=None, chunk_size=65536):
+    """
+    Receive exactly num_bytes from a TCP socket.
+
+    Loops across short TCP reads and respects an optional monotonic deadline
+    so multi-chunk frames are never silently truncated.
+    Raises ProtocolError on premature EOF / incomplete payload, or socket.timeout on timeout.
+    """
+    if num_bytes < 0:
+        raise ProtocolError(f"Negative byte count requested: {num_bytes}")
+    if num_bytes == 0:
+        return b""
+
+    buf = bytearray()
+    remaining = num_bytes
+    while remaining > 0:
+        if deadline is not None:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise socket.timeout(
+                    f"Timed out receiving data: got {len(buf)} of {num_bytes} bytes"
+                )
+            sock.settimeout(max(0.5, min(left, sock.gettimeout() or left)))
+
+        chunk = sock.recv(min(chunk_size, remaining))
+        if not chunk:
+            raise ProtocolError(
+                f"Connection closed prematurely: received {len(buf)} of {num_bytes} bytes"
+            )
+        buf.extend(chunk)
+        remaining -= len(chunk)
+
+    return bytes(buf)

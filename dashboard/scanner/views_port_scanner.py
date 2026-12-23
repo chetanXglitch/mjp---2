@@ -497,40 +497,30 @@ def vanish_port_scanner_data(request):
 @login_required
 def check_nmap_availability(request):
     """
-    Check if nmap is available on the system.
+    Check whether BOTH the nmap binary and python-nmap wrapper are installed and working.
     """
-    import shutil
-    import subprocess
+    from .port_scanner import verify_nmap_binary
 
-    # Check if nmap binary is available
-    nmap_path = shutil.which('nmap')
+    nmap_working, nmap_path, nmap_info = verify_nmap_binary()
+    if nmap_working:
+        logger.info("Nmap binary working: %s (%s)", nmap_path, nmap_info)
+    else:
+        logger.warning("Nmap binary unavailable: %s", nmap_info or "not found")
 
-    # If nmap binary is found, check if it's working
-    nmap_working = False
-    if nmap_path:
-        try:
-            # Try to run nmap version command
-            result = subprocess.run([nmap_path, '--version'], capture_output=True, text=True, timeout=2)
-            if result.returncode == 0 and 'Nmap version' in result.stdout:
-                nmap_working = True
-                logger.info(f"Nmap found and working: {nmap_path}")
-        except Exception as e:
-            logger.warning(f"Nmap found but not working: {str(e)}")
-
-    # Check if python-nmap is installed
     python_nmap_available = False
     try:
-        import nmap
+        import nmap  # noqa: F401
         python_nmap_available = True
-        logger.info("python-nmap library found")
     except ImportError:
         logger.warning("python-nmap library not found")
 
-    # Nmap is available if either the binary is working or python-nmap is installed
-    nmap_available = nmap_working or python_nmap_available
+    # Both the wrapper AND the executable are required for python-nmap scans to run
+    nmap_available = nmap_working and python_nmap_available
 
     return JsonResponse({
         'nmap_available': nmap_available,
+        'nmap_binary_working': nmap_working,
         'nmap_path': nmap_path if nmap_working else None,
-        'python_nmap_available': python_nmap_available
+        'nmap_version': nmap_info if nmap_working else None,
+        'python_nmap_available': python_nmap_available,
     })

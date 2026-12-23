@@ -16,6 +16,13 @@ from pathlib import Path
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+# Load environment variables from dashboard/.env if present (never commits real keys)
+try:
+    from dotenv import load_dotenv
+    load_dotenv(BASE_DIR / '.env', override=False)
+except ImportError:
+    pass
+
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/4.2/howto/deployment/checklist/
@@ -167,10 +174,12 @@ USE_TZ = True
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/4.2/howto/static-files/
 
-STATIC_URL = 'static/'
+STATIC_URL = '/static/'
+
 STATICFILES_DIRS = [
-    os.path.join(BASE_DIR, 'scanner', 'static'),
+    os.path.join(BASE_DIR, 'static'),
 ]
+
 STATIC_ROOT = os.path.join(BASE_DIR, 'staticfiles')
 
 # Media files
@@ -190,3 +199,12 @@ SESSION_SAVE_EVERY_REQUEST = True
 LOGIN_URL = '/login/'
 LOGIN_REDIRECT_URL = '/'
 LOGOUT_REDIRECT_URL = '/login/'
+
+# Real-time CVSS & vulnerability intelligence configuration (set in environment or .env)
+NVD_API_KEY = os.environ.get('NVD_API_KEY', '')
+VULNERS_API_KEY = os.environ.get('VULNERS_API_KEY', '')
+CVSS_CACHE_TTL_SECONDS = int(os.environ.get('CVSS_CACHE_TTL_SECONDS', '900'))
+CVSS_REQUEST_TIMEOUT = float(os.environ.get('CVSS_REQUEST_TIMEOUT', '8'))
+VULN_API_TIMEOUT = float(os.environ.get('VULN_API_TIMEOUT', '12'))
+VULN_NVD_DELAY_SECONDS = float(os.environ.get('VULN_NVD_DELAY_SECONDS', '0.7'))
+NMAP_PATH = os.environ.get('NMAP_PATH', '')

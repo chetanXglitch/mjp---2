@@ -1,416 +1,278 @@
+import json
+import logging
+import os
 import socket
 import struct
 import threading
 import time
+import traceback
 import zlib
-import io
+
 from proto.agent.handlers import command_dispatcher
-from proto.pro.protocol import *
+from proto.pro.protocol import (
+    COMPLEX_COMMANDS,
+    DEFAULT_AGENT_HTTP_PORT,
+    DEFAULT_AGENT_PORT,
+    FLAG_COMPRESSED,
+    FLAG_ERROR,
+    HEADER_SIZE,
+    JSON_COMMANDS,
+    PROTOCOL_VERSION,
+    ProtocolError,
+    get_cmd_name,
+    pack_header,
+    recv_exact,
+    unpack_header,
+)
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
+logger = logging.getLogger("zambot.agent")
+
+
+def _send_all_chunked(conn, data, chunk_size=32768, timeout=300):
+    """Send payload reliably in 32KB chunks with bounded retries and no artificial stalls."""
+    conn.settimeout(timeout)
+    total = len(data)
+    sent = 0
+    max_retries = 3
+    report_step = max(65536, total // 10) if total > 0 else 65536
+    last_reported = 0
+
+    while sent < total:
+        end_pos = min(sent + chunk_size, total)
+        view = memoryview(data)[sent:end_pos]
+        offset = 0
+        retries = 0
+        while offset < len(view):
+            try:
+                n = conn.send(view[offset:])
+                if n == 0:
+                    raise ConnectionResetError("Socket send returned 0 bytes (connection closed)")
+                offset += n
+                sent += n
+                retries = 0
+            except (socket.timeout, ConnectionResetError, OSError) as exc:
+                is_fatal_win = getattr(exc, "winerror", None) in (10053, 10054, 10057, 10058)
+                retries += 1
+                if retries >= max_retries or is_fatal_win:
+                    if is_fatal_win:
+                        logger.error(
+                            "Peer aborted/reset connection while sending response at %d/%d bytes: %s",
+                            sent,
+                            total,
+                            exc,
+                        )
+                    raise
+                logger.warning(
+                    "Transient send error at %d/%d bytes, retry %d/%d: %s",
+                    sent,
+                    total,
+                    retries,
+                    max_retries,
+                    exc,
+                )
+                time.sleep(0.5 * retries)
+
+        if total > 131072 and sent - last_reported >= report_step:
+            logger.info("Sent %d/%d bytes (%.1f%%)", sent, total, (sent / total) * 100.0)
+            last_reported = sent
+
 
 def handle_client(conn, addr):
-    """Handle client connection with improved error handling and timeouts"""
-    print(f"[+] Handling connection from {addr}")
+    """Handle an incoming ZAMBOT TCP client connection reliably."""
+    logger.info("Handling connection from %s", addr)
+    cmd_code = None
+    cmd_name = "UNKNOWN"
     try:
-        # Configure socket for better reliability
         conn.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
-
-        # On Windows, set TCP keepalive parameters
-        if hasattr(socket, 'SIO_KEEPALIVE_VALS'):
-            # Set keepalive parameters (enable, idle time in ms, interval in ms)
-            conn.ioctl(socket.SIO_KEEPALIVE_VALS, (1, 10000, 5000))
-
-        # Set a timeout for receiving the header
-        conn.settimeout(60)  # Increased timeout for better reliability
-
-        # Receive header with retry logic
-        header = b""
-        remaining = HEADER_SIZE
-        max_retries = 3
-        retry_count = 0
-
-        while remaining > 0:
+        if hasattr(socket, "SIO_KEEPALIVE_VALS"):
             try:
-                chunk = conn.recv(remaining)
-                if not chunk:
-                    if retry_count < max_retries:
-                        retry_count += 1
-                        print(f"[!] Empty chunk received, retrying ({retry_count}/{max_retries})")
-                        time.sleep(1)
-                        continue
-                    else:
-                        print(f"[!] Connection closed while receiving header from {addr}")
-                        return
+                conn.ioctl(socket.SIO_KEEPALIVE_VALS, (1, 10000, 5000))
+            except OSError:
+                pass
 
-                header += chunk
-                remaining -= len(chunk)
-                retry_count = 0  # Reset retry count on successful receive
+        # Read and validate exact request header
+        conn.settimeout(60)
+        header_bytes = recv_exact(conn, HEADER_SIZE, deadline=time.monotonic() + 60, chunk_size=HEADER_SIZE)
+        magic, version, req_flags, req_id, cmd_code, payload_len, reserved = unpack_header(header_bytes)
+        cmd_name = get_cmd_name(cmd_code)
 
-            except socket.timeout:
-                if retry_count < max_retries:
-                    retry_count += 1
-                    print(f"[!] Timeout receiving header, retrying ({retry_count}/{max_retries})")
-                    time.sleep(1)
-                else:
-                    print(f"[!] Timeout receiving header from {addr} after {max_retries} retries")
-                    return
-
-        if len(header) < HEADER_SIZE:
-            print(f"[!] Invalid header length from {addr}: got {len(header)} of {HEADER_SIZE} bytes")
-            return
-
-        try:
-            magic, version, flags, req_id, cmd_code, payload_len, reserved = struct.unpack(HEADER_FORMAT, header)
-        except struct.error as e:
-            print(f"[!] Error unpacking header from {addr}: {e}")
-            return
-
-        if magic != MAGIC_HEADER:
-            print(f"[!] Invalid magic header from {addr}")
-            return
-
-        # Receive payload if any
+        # Read exact request payload
         payload = b""
         if payload_len > 0:
-            remaining = payload_len
-            retry_count = 0
+            payload = recv_exact(
+                conn,
+                payload_len,
+                deadline=time.monotonic() + 60,
+                chunk_size=16384,
+            )
 
-            while remaining > 0:
-                try:
-                    chunk = conn.recv(min(4096, remaining))  # Receive in smaller chunks
-                    if not chunk:
-                        if retry_count < max_retries:
-                            retry_count += 1
-                            print(f"[!] Empty chunk received for payload, retrying ({retry_count}/{max_retries})")
-                            time.sleep(1)
-                            continue
-                        else:
-                            print(f"[!] Connection closed while receiving payload from {addr}")
-                            break
+        is_complex = cmd_code in COMPLEX_COMMANDS
+        logger.info(
+            "Received %s (0x%02X) from %s (payload=%d bytes, complex=%s)",
+            cmd_name,
+            cmd_code,
+            addr,
+            len(payload),
+            is_complex,
+        )
 
-                    payload += chunk
-                    remaining -= len(chunk)
-                    retry_count = 0  # Reset retry count on successful receive
-
-                except socket.timeout:
-                    if retry_count < max_retries:
-                        retry_count += 1
-                        print(f"[!] Timeout receiving payload, retrying ({retry_count}/{max_retries})")
-                        time.sleep(1)
-                    else:
-                        print(f"[!] Timeout receiving payload from {addr} after {max_retries} retries")
-                        break
-
-            if len(payload) < payload_len:
-                print(f"[!] Incomplete payload from {addr}: got {len(payload)} of {payload_len} bytes")
-
-        # Determine if this is a complex command that might take longer
-        is_complex_command = cmd_code in [CMD_SYSTEM_DIAG, CMD_FULL_OS_INFO, CMD_FULL_NETWORK_INFO, CMD_GET_OS_INFO_SECTION, CMD_GET_RUNNING_PROCESSES, CMD_ANALYZE_PROCESS_MEMORY]
-
-        # Log command information
-        command_name = "Unknown Command"
-        for name, value in globals().items():
-            if name.startswith('CMD_') and value == cmd_code:
-                command_name = name
-
-        # Print more detailed command information
-        print(f"[+] Received command {command_name} (0x{cmd_code:02x}, decimal: {cmd_code}) from {addr}")
-        print(f"[+] Command code type: {type(cmd_code)}, value: {cmd_code}")
-        if is_complex_command:
-            print(f"[+] This is a complex command that may take longer to process")
-
-        # Run handler with appropriate timeout handling
+        # Execute command handler
+        resp_flags = 0
+        status = 0
+        start_time = time.time()
         try:
-            # For complex commands, we'll send periodic keepalive messages to the client
-            if is_complex_command:
-                print(f"[+] Starting complex command execution for {addr}")
-
-            # Get the payload as string if present
-            payload_str = payload.decode().strip() if payload else ""
-
-            # Execute the command
-            start_time = time.time()
+            payload_str = payload.decode("utf-8", errors="replace").strip() if payload else ""
             response_data = command_dispatcher(cmd_code, ip=payload_str)
+            if response_data is None:
+                response_data = b""
+            elif isinstance(response_data, str):
+                response_data = response_data.encode("utf-8")
+            elif not isinstance(response_data, (bytes, bytearray)):
+                response_data = str(response_data).encode("utf-8")
+            else:
+                response_data = bytes(response_data)
+
             execution_time = time.time() - start_time
-
-            print(f"[+] Command {command_name} completed in {execution_time:.2f} seconds")
-            status = 0
-        except Exception as e:
-            print(f"[!] Handler error for {addr}: {e}")
-            response_data = f"Error executing command: {str(e)}".encode()
+            logger.info("Command %s completed in %.2fs (%d bytes)", cmd_name, execution_time, len(response_data))
+        except Exception as exc:
+            tb = traceback.format_exc()
+            logger.error("Handler error for %s from %s:\n%s", cmd_name, addr, tb)
             status = 1
+            resp_flags |= FLAG_ERROR
+            if cmd_code in JSON_COMMANDS:
+                response_data = json.dumps(
+                    {
+                        "status": "failed",
+                        "command": cmd_name,
+                        "stage": "agent_handler",
+                        "error": f"{type(exc).__name__}: {exc}",
+                        "traceback": tb,
+                    },
+                    indent=2,
+                ).encode("utf-8")
+            else:
+                response_data = f"Error executing {cmd_name}: {type(exc).__name__}: {exc}".encode("utf-8")
 
-        # Check if this is a very large HTML response that might cause issues
-        is_html = response_data.startswith(b'<!DOCTYPE html>') or response_data.startswith(b'<html>')
-        is_very_large = len(response_data) > 50000  # 50KB threshold
-
-        # For very large HTML responses, we'll add a note about potential issues
-        if is_html and is_very_large:
-            # Add a warning message to the HTML
-            warning_message = b"""
-            <div class="alert alert-info" style="margin: 20px 0; padding: 15px; border-left: 5px solid #2196F3; background-color: #E3F2FD; color: #0D47A1;">
-                <strong>Note:</strong> This is a large report. If you experience any issues viewing it,
-                try running individual commands for specific information categories instead of the full report.
-            </div>
-            """
-
-            # Insert the warning at the beginning of the body
-            response_data = response_data.replace(b'<body>', b'<body>' + warning_message)
-
-        # Determine if we should compress the response
-        # Compress large responses (> 10KB) or HTML content
-        should_compress = len(response_data) > 10240 or is_html
+        # Compress large or HTML responses (> 10KB)
+        is_html = response_data.lstrip().startswith((b"<!DOCTYPE html>", b"<!doctype html>", b"<html>"))
+        should_compress = len(response_data) > 10240 or (is_html and len(response_data) > 1024)
 
         if should_compress:
-            # Compress the response data
-            print(f"[+] Compressing response data ({len(response_data)} bytes)")
-            compressed_data = zlib.compress(response_data, level=9)  # Maximum compression
-            compression_ratio = (1 - len(compressed_data) / len(response_data)) * 100
-            print(f"[+] Compressed to {len(compressed_data)} bytes ({compression_ratio:.1f}% reduction)")
-
-            # Use the compressed data and set the compression flag
-            response_payload = compressed_data
-            flags |= FLAG_COMPRESSED
+            compressed_data = zlib.compress(response_data, level=6)
+            if len(compressed_data) < len(response_data):
+                ratio = (1.0 - (len(compressed_data) / max(1, len(response_data)))) * 100.0
+                logger.info(
+                    "Compressed %s response: %d -> %d bytes (%.1f%% reduction)",
+                    cmd_name,
+                    len(response_data),
+                    len(compressed_data),
+                    ratio,
+                )
+                response_payload = compressed_data
+                resp_flags |= FLAG_COMPRESSED
+            else:
+                response_payload = response_data
         else:
-            # Use the original data
             response_payload = response_data
 
-        # Build response header
-        resp_header = struct.pack(
-            HEADER_FORMAT,
-            MAGIC_HEADER,
-            version,
-            flags,
+        resp_header = pack_header(
+            PROTOCOL_VERSION,
+            resp_flags,
             req_id,
             status,
             len(response_payload),
-            reserved
+            reserved,
         )
 
-        # Send response with robust error handling and retries
-        try:
-            # Socket should already be configured for reliability in the beginning of handle_client
+        # Send header + payload cleanly
+        _send_all_chunked(conn, resp_header + response_payload, chunk_size=32768, timeout=300)
+        logger.info("Sent %d bytes (%s, compressed=%s) to %s", len(response_payload), cmd_name, bool(resp_flags & FLAG_COMPRESSED), addr)
 
-            # Set an even longer timeout for sending data
-            conn.settimeout(300)  # 5 minutes timeout for sending large responses
-
-            # First send the header with retry
-            max_retries = 5  # Increased retries for better reliability
-            header_sent = False
-
-            for retry in range(max_retries):
-                try:
-                    conn.sendall(resp_header)
-                    header_sent = True
-                    break
-                except (socket.timeout, ConnectionResetError) as e:
-                    if retry < max_retries - 1:
-                        print(f"[!] Error sending header, retrying ({retry+1}/{max_retries}): {e}")
-                        time.sleep(2)  # Longer delay between retries
-                    else:
-                        print(f"[!] Failed to send header after {max_retries} attempts: {e}")
-                        raise
-                except Exception as e:
-                    print(f"[!] Unexpected error sending header: {e}")
-                    raise
-
-            if not header_sent:
-                print(f"[!] Could not send header to {addr}, aborting response")
-                return
-
-            # Then send the payload in smaller chunks with retry logic
-            chunk_size = 2048  # Smaller chunks (2KB) for better reliability
-            total_sent = 0
-            data_len = len(response_payload)
-
-            print(f"[+] Sending {data_len} bytes of response data to {addr}")
-
-            # For very large responses, add a progress indicator
-            progress_interval = max(1024, data_len // 20)  # Show progress at 5% intervals
-            last_progress_report = 0
-
-            # Send data in chunks with retry logic
-            while total_sent < data_len:
-                # Calculate the current chunk to send
-                end_pos = min(total_sent + chunk_size, data_len)
-                chunk = response_payload[total_sent:end_pos]
-                chunk_retries = 0
-                chunk_sent = False
-
-                # Try to send this chunk with retries
-                while chunk_retries < max_retries and not chunk_sent:
-                    try:
-                        bytes_sent = conn.send(chunk)
-                        if bytes_sent == 0:
-                            raise RuntimeError("Socket connection broken")
-
-                        total_sent += bytes_sent
-
-                        # If we sent less than the full chunk, adjust the next chunk
-                        if bytes_sent < len(chunk):
-                            chunk = chunk[bytes_sent:]
-                        else:
-                            chunk_sent = True
-
-                    except (socket.timeout, ConnectionResetError, socket.error) as e:
-                        # Check for specific Windows socket errors
-                        is_win_error = hasattr(e, 'winerror') and e.winerror in [10053, 10054, 10057, 10058]
-
-                        chunk_retries += 1
-                        if chunk_retries < max_retries:
-                            # For Windows error 10053 (connection aborted by software), use longer delay
-                            if is_win_error and e.winerror == 10053:
-                                delay = 5  # Longer delay for software-caused aborts
-                                print(f"[!] Connection aborted by software, waiting {delay}s before retry ({chunk_retries}/{max_retries})")
-                            else:
-                                delay = 2
-                                print(f"[!] Error sending chunk at position {total_sent}, retrying ({chunk_retries}/{max_retries}): {e}")
-
-                            time.sleep(delay)
-
-                            # For Windows error 10053, try to reconnect if possible
-                            if is_win_error and e.winerror == 10053 and chunk_retries >= 3:
-                                print(f"[!] Multiple software aborts detected, connection may be blocked")
-                                # We can't really reconnect here as we're in the middle of a response
-                                # Just inform the user that this might be a security software issue
-                                print(f"[!] This may be caused by security software (antivirus, firewall) blocking the connection")
-                                print(f"[!] Consider adding an exception for this application in your security software")
-                        else:
-                            print(f"[!] Failed to send chunk after {max_retries} attempts: {e}")
-                            # For Windows error 10053, provide more helpful message
-                            if is_win_error and e.winerror == 10053:
-                                print(f"[!] Connection repeatedly aborted by software on the host machine")
-                                print(f"[!] This is likely caused by security software blocking the connection")
-                                print(f"[!] Try adding an exception for this application in your security software")
-                            raise
-                    except Exception as e:
-                        print(f"[!] Unexpected error sending chunk: {e}")
-                        # Try to provide more context for the error
-                        print(f"[!] Error type: {type(e).__name__}, Error args: {e.args}")
-                        raise
-
-                # Log progress for large responses at regular intervals
-                if total_sent - last_progress_report >= progress_interval:
-                    progress = (total_sent / data_len) * 100
-                    print(f"[+] Sent {total_sent} of {data_len} bytes ({progress:.1f}%)")
-                    last_progress_report = total_sent
-
-                # Add small delay between chunks to prevent overwhelming the receiver
-                # Adjust delay based on data size - larger data gets longer delays
-                if data_len > 100000:  # Very large response (>100KB)
-                    time.sleep(0.05)
-                elif data_len > 10000:  # Large response (>10KB)
-                    time.sleep(0.02)
-
-            print(f"[+] Response sent successfully to {addr} ({data_len} bytes)")
-
-        except Exception as e:
-            print(f"[!] Error sending response to {addr}: {e}")
-
-    except Exception as e:
-        print(f"[!] Connection error with {addr}: {e}")
-
+    except ProtocolError as exc:
+        logger.warning("Protocol error with %s (%s): %s", addr, cmd_name, exc)
+    except socket.timeout as exc:
+        logger.warning("Socket timeout with %s (%s): %s", addr, cmd_name, exc)
+    except (ConnectionResetError, BrokenPipeError, OSError) as exc:
+        logger.warning("Network error with %s (%s): %s", addr, cmd_name, exc)
+    except Exception:
+        logger.exception("Unhandled error while serving %s (%s)", addr, cmd_name)
     finally:
         try:
             conn.close()
-            print(f"[+] Connection with {addr} closed")
-        except:
+        except OSError:
             pass
+        logger.info("Connection with %s closed", addr)
 
-def start_server(host="0.0.0.0", port=23033):
-    """Start the agent server with improved connection handling"""
-    # Create a socket with keep-alive enabled
+
+def start_server(host="0.0.0.0", port=DEFAULT_AGENT_PORT):
+    """Start the ZAMBOT TCP agent server on the configured port."""
     server = None
     max_retries = 5
-    retry_count = 0
-
-    while retry_count < max_retries:
+    for retry in range(max_retries):
         try:
             server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-
-            # Set socket timeout
-            server.settimeout(60)
-
-            # Bind and listen
+            server.settimeout(1.0)
             server.bind((host, port))
-            server.listen(20)  # Increased backlog for multiple connections
-
-            print(f"[+] Agent listening on {host}:{port}")
-            print(f"[+] Ready to accept connections")
-
-            # Reset retry count on successful binding
-            retry_count = 0
+            server.listen(20)
+            logger.info("Agent TCP listener bound on %s:%d (protocol v%d)", host, port, PROTOCOL_VERSION)
             break
-
-        except socket.error as e:
-            retry_count += 1
-            print(f"[!] Error binding to {host}:{port}: {e}")
-
-            if retry_count < max_retries:
-                wait_time = retry_count * 5  # Exponential backoff
-                print(f"[!] Retrying in {wait_time} seconds... ({retry_count}/{max_retries})")
-                time.sleep(wait_time)
-
-                # If the port is in use, try a different port
-                if e.errno == 10048:  # Address already in use
-                    port += 1
-                    print(f"[!] Port in use, trying port {port}")
+        except OSError as exc:
+            if server is not None:
+                try:
+                    server.close()
+                except OSError:
+                    pass
+                server = None
+            logger.error("Error binding TCP listener to %s:%d (attempt %d/%d): %s", host, port, retry + 1, max_retries, exc)
+            if retry < max_retries - 1:
+                time.sleep(min(10, (retry + 1) * 2))
             else:
-                print(f"[!] Failed to bind after {max_retries} attempts, exiting")
+                logger.error("Failed to bind TCP listener on %s:%d after %d attempts.", host, port, max_retries)
                 return
 
     if not server:
-        print("[!] Failed to create server socket")
         return
 
-    # Track active client threads
     active_threads = []
-
-    # Main server loop
-    while True:
-        try:
-            # Clean up completed threads
-            active_threads = [t for t in active_threads if t.is_alive()]
-
-            # Accept new connection
-            conn, addr = server.accept()
-            print(f"[+] New connection from {addr}")
-
-            # Handle each client in a separate thread
-            client_thread = threading.Thread(target=handle_client, args=(conn, addr))
-            client_thread.daemon = True
-            client_thread.start()
-
-            # Add to active threads list
-            active_threads.append(client_thread)
-
-            # Log active connections
-            print(f"[+] Active connections: {len(active_threads)}")
-
-        except socket.timeout:
-            # This is normal, just continue
-            continue
-        except KeyboardInterrupt:
-            print("[!] Server shutdown requested")
-            break
-        except Exception as e:
-            print(f"[!] Error accepting connection: {e}")
-            # Brief pause to avoid CPU spinning on repeated errors
-            time.sleep(2)
-
-    # Cleanup on exit
     try:
-        server.close()
-        print("[+] Server socket closed")
-    except:
-        pass
+        while True:
+            try:
+                active_threads = [t for t in active_threads if t.is_alive()]
+                conn, addr = server.accept()
+                client_thread = threading.Thread(target=handle_client, args=(conn, addr), daemon=True)
+                client_thread.start()
+                active_threads.append(client_thread)
+                logger.info("Active connections: %d", len(active_threads))
+            except socket.timeout:
+                continue
+            except KeyboardInterrupt:
+                logger.info("Agent TCP server shutdown requested")
+                break
+            except Exception:
+                logger.exception("Error accepting connection")
+                time.sleep(1)
+    finally:
+        try:
+            server.close()
+        except OSError:
+            pass
+        logger.info("Agent TCP server socket closed")
+
 
 if __name__ == "__main__":
-    # Start the socket server in a separate thread
-    socket_thread = threading.Thread(target=start_server)
-    socket_thread.daemon = True
-    socket_thread.start()
+    tcp_port = int(os.environ.get("ZAMBOT_AGENT_PORT", str(DEFAULT_AGENT_PORT)))
+    http_port = int(os.environ.get("ZAMBOT_AGENT_HTTP_PORT", str(DEFAULT_AGENT_HTTP_PORT)))
+    enable_http = os.environ.get("ZAMBOT_AGENT_ENABLE_HTTP", "true").lower() in ("1", "true", "yes")
 
-    # Start the HTTP server in the main thread
-    from proto.agent.http_handler import start_http_server
-    start_http_server()
+    if enable_http:
+        socket_thread = threading.Thread(target=start_server, kwargs={"port": tcp_port}, daemon=True)
+        socket_thread.start()
+        from proto.agent.http_handler import start_http_server
+        start_http_server(port=http_port)
+    else:
+        start_server(port=tcp_port)

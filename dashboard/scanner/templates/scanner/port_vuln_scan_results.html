@@ -14,15 +14,34 @@
         <li class="breadcrumb-item active">Vulnerabilities</li>
     </ol>
 
-    <div class="row">
+    <div class="row"
+         data-cvss-root="true"
+         data-cvss-scope="port_scan"
+         data-cvss-scope-id="{{ scan_result.id }}"
+         data-cvss-auto-refresh="true"
+         data-cvss-has-stale="{% if cvss_summary.unscored > 0 %}true{% else %}false{% endif %}"
+         data-cvss-live-poll="true">
         <div class="col-xl-12">
             <div class="card mb-4">
-                <div class="card-header d-flex justify-content-between align-items-center">
-                    <div>
+                <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <div class="d-flex align-items-center gap-2">
                         <i class="fas fa-shield-alt me-1"></i>
                         Vulnerability Results for {{ scan_result.target.ip_address }}
+                        <a href="#" class="cvss-live-pill" data-cvss-live-toggle title="Toggle 30s real-time CVSS polling">
+                            <span class="cvss-live-dot"></span>
+                            <span class="cvss-live-label">LIVE</span>
+                        </a>
+                        <span class="small text-muted" data-cvss-synced-at>{% if cvss_summary.last_updated %}Updated {{ cvss_summary.last_updated_display }}{% endif %}</span>
                     </div>
-                    <div>
+                    <div class="d-flex align-items-center flex-wrap gap-2">
+                        <span data-cvss-status-banner class="small d-none"></span>
+                        <button type="button" class="btn btn-sm btn-outline-info cvss-calc-btn">
+                            <i class="fas fa-calculator me-1"></i> CVSS Calc
+                        </button>
+                        <button type="button" class="btn btn-sm btn-info cvss-refresh-all-btn"
+                                data-cvss-scope="port_scan" data-cvss-scope-id="{{ scan_result.id }}">
+                            <i class="fas fa-sync-alt me-1"></i> Refresh Live CVSS
+                        </button>
                         <a href="{% url 'scanner:port_scanner_results' scan_result.id %}" class="btn btn-sm btn-outline-secondary">
                             <i class="fas fa-arrow-left me-1"></i> Back to Port Scan
                         </a>
@@ -83,6 +102,11 @@
                                     </div>
                                 </div>
                             </div>
+                            <div class="d-flex gap-3 mt-2 small align-items-center flex-wrap">
+                                <span>Avg CVSS: <span class="badge {{ cvss_summary.avg_badge_class }}" data-cvss-kpi="average_cvss" data-cvss-colorize="true">{{ cvss_summary.average_cvss_display }}</span></span>
+                                <span>Peak CVSS: <span class="badge {{ cvss_summary.risk_badge_class }}" data-cvss-kpi="max_cvss" data-cvss-colorize="true">{{ cvss_summary.max_cvss_display }}</span></span>
+                                <span>Live Sources: <strong data-cvss-kpi="live_count">{{ cvss_summary.live_count }}</strong>/<span data-cvss-kpi="total">{{ cvss_summary.total }}</span></span>
+                            </div>
                         </div>
                     </div>
 
@@ -103,19 +127,11 @@
                             </thead>
                             <tbody>
                                 {% for vuln in vulnerabilities %}
-                                <tr>
+                                <tr data-cvss-item="vulnerability-{{ vuln.id }}">
                                     <td>
-                                        {% if vuln.severity == 'critical' %}
-                                        <span class="badge bg-danger">Critical</span>
-                                        {% elif vuln.severity == 'high' %}
-                                        <span class="badge bg-warning text-dark">High</span>
-                                        {% elif vuln.severity == 'medium' %}
-                                        <span class="badge bg-info text-dark">Medium</span>
-                                        {% elif vuln.severity == 'low' %}
-                                        <span class="badge bg-light text-dark">Low</span>
-                                        {% else %}
-                                        <span class="badge bg-secondary">Unknown</span>
-                                        {% endif %}
+                                        <span data-cvss-severity class="badge {% if vuln.severity == 'critical' %}bg-danger text-white{% elif vuln.severity == 'high' %}bg-warning text-dark{% elif vuln.severity == 'medium' %}bg-info text-dark{% elif vuln.severity == 'low' %}bg-success text-white{% else %}bg-secondary text-white{% endif %}">
+                                            {{ vuln.severity|title }}
+                                        </span>
                                     </td>
                                     <td>{{ vuln.title }}</td>
                                     <td>
@@ -130,16 +146,35 @@
                                     </td>
                                     <td>{{ vuln.affected_component }}</td>
                                     <td>
-                                        {% if vuln.cvss_score %}
-                                        {{ vuln.cvss_score }}
-                                        {% else %}
-                                        -
-                                        {% endif %}
+                                        <div class="d-flex align-items-center gap-1">
+                                            <span data-cvss-score class="badge {{ vuln.cvss_score|cvss_badge_class }} cvss-score-badge" title="{{ vuln.cvss_vector|default:'No CVSS vector' }}">
+                                                {{ vuln.cvss_score|cvss_score_display }}
+                                            </span>
+                                            <span data-cvss-version class="badge bg-secondary {% if not vuln.cvss_version %}d-none{% endif %}">
+                                                {% if vuln.cvss_version %}v{{ vuln.cvss_version }}{% endif %}
+                                            </span>
+                                        </div>
+                                        <div class="small text-muted" data-cvss-source>{{ vuln.cvss_source|cvss_source_label }}</div>
                                     </td>
                                     <td>
-                                        <button class="btn btn-sm btn-outline-primary" type="button" data-bs-toggle="collapse" data-bs-target="#vuln{{ vuln.id }}" aria-expanded="false">
-                                            Details
-                                        </button>
+                                        <div class="btn-group btn-group-sm">
+                                            <button type="button" class="btn btn-outline-info cvss-refresh-btn"
+                                                    data-model-type="vulnerability" data-vuln-id="{{ vuln.id }}"
+                                                    title="Refresh real-time CVSS score">
+                                                <i class="fas fa-sync-alt"></i>
+                                            </button>
+                                            <button type="button" class="btn btn-outline-primary cvss-calc-btn"
+                                                    data-model-type="vulnerability" data-vuln-id="{{ vuln.id }}"
+                                                    data-cve-id="{{ vuln.cve_id|default:'' }}"
+                                                    data-vector="{{ vuln.cvss_vector|default:'' }}"
+                                                    data-title="{{ vuln.title }}"
+                                                    title="Open CVSS v3.1 Calculator">
+                                                <i class="fas fa-calculator"></i>
+                                            </button>
+                                            <button class="btn btn-outline-primary" type="button" data-bs-toggle="collapse" data-bs-target="#vuln{{ vuln.id }}" aria-expanded="false">
+                                                Details
+                                            </button>
+                                        </div>
                                     </td>
                                 </tr>
                                 <tr class="collapse" id="vuln{{ vuln.id }}">
@@ -150,6 +185,11 @@
 
                                             <h6 class="text-dark">Remediation Steps:</h6>
                                             <p class="text-dark">{{ vuln.remediation_steps }}</p>
+
+                                            {% if vuln.cvss_vector %}
+                                            <h6 class="text-dark">CVSS Vector:</h6>
+                                            <p class="text-dark font-monospace">{{ vuln.cvss_vector }}</p>
+                                            {% endif %}
 
                                             {% if vuln.port_info %}
                                             <h6 class="text-dark">Affected Port:</h6>
